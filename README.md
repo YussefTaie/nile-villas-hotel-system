@@ -158,7 +158,7 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:
 Set-Location backend
 ./.venv/Scripts/python.exe -m pytest -q
 Set-Location ../frontend
-node --experimental-strip-types --test tests/reportingDate.test.mjs tests/creationAttempt.test.mjs
+node --experimental-strip-types --test tests/*.test.mjs
 npm.cmd run typecheck
 Set-Location ..
 Remove-Item Env:TEST_DATABASE_URL
