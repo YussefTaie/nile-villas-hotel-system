@@ -1,6 +1,7 @@
 """Business operations for current and historical exchange rates."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +13,10 @@ from app.schemas.exchange_rates import ExchangeRateCreate
 
 class ExchangeRateConflict(Exception):
     pass
+
+
+def rate_matches_current(current: ExchangeRate | None, rate: Decimal, source: str) -> bool:
+    return current is not None and current.rate_to_usd == rate and current.source == source
 
 
 class ExchangeRateService:

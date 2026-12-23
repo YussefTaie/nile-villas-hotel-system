@@ -10,6 +10,7 @@ from app.models.product import Product
 from app.models.payment import Payment
 from app.repositories.invoices import InvoiceRepository
 from app.schemas.invoices import InvoiceStatus, PaymentCreate
+from app.services.exchange_rates import rate_matches_current
 
 
 class InvoiceNotFound(Exception):
@@ -168,11 +169,7 @@ class InvoiceService:
                     raise CheckoutValidationError("Foreign currency payments must use MANUAL or CENTRAL_BANK rates")
                 else:
                     current_rate = locked_rates[payment.currency]
-                    if (
-                        current_rate is None
-                        or current_rate.rate_to_usd != payment.exchange_rate
-                        or current_rate.source != payment.rate_source
-                    ):
+                    if not rate_matches_current(current_rate, payment.exchange_rate, payment.rate_source):
                         raise CheckoutValidationError(
                             f"{payment.currency} exchange rate changed; refresh rates and retry checkout"
                         )

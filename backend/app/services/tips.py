@@ -6,8 +6,10 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tip import Tip
+from app.repositories.exchange_rates import ExchangeRateRepository
 from app.repositories.tips import TipRepository
 from app.schemas.tips import TipCreate
+from app.services.exchange_rates import rate_matches_current
 
 
 class TipInvoiceNotFound(Exception):
@@ -26,6 +28,7 @@ class TipService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.repository = TipRepository(session)
+        self.rates = ExchangeRateRepository(session)
 
     async def create_tip(self, payload: TipCreate) -> Tip:
         if payload.currency == "USD":
@@ -40,6 +43,12 @@ class TipService:
             raise TipValidationError("amount_usd_equivalent must equal the rounded currency conversion")
 
         async with self.session.begin():
+            if payload.currency != "USD":
+                current = await self.rates.get_current(payload.currency, for_update=True)
+                if not rate_matches_current(current, payload.exchange_rate, payload.rate_source):
+                    raise TipValidationError(
+                        f"{payload.currency} exchange rate changed; refresh rates and retry tip"
+                    )
             if payload.invoice_id is not None:
                 invoice = await self.repository.get_invoice(payload.invoice_id, for_update=True)
                 if invoice is None:

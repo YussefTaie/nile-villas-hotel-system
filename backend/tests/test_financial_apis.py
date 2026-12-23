@@ -35,6 +35,17 @@ class FakeSession:
         return None
 
 
+class TipRates:
+    def __init__(self, rate: str = "0.900000", source: str = "MANUAL") -> None:
+        self.current = SimpleNamespace(rate_to_usd=Decimal(rate), source=source)
+        self.locks: list[bool] = []
+
+    async def get_current(self, currency: str, *, for_update: bool = False):
+        assert currency == "EUR"
+        self.locks.append(for_update)
+        return self.current
+
+
 class TipRepo:
     def __init__(self, status: str | None = "PAID") -> None:
         self.invoice = None if status is None else SimpleNamespace(
@@ -76,6 +87,7 @@ async def test_linked_and_standalone_tips_are_independent_and_can_repeat() -> No
     service = TipService(session)  # type: ignore[arg-type]
     repository = TipRepo()
     service.repository = repository  # type: ignore[assignment]
+    service.rates = TipRates()  # type: ignore[assignment]
     invoice_before = (repository.invoice.status, repository.invoice.total_amount_usd,
                       list(repository.invoice.payments))
     await service.create_tip(tip_payload())
@@ -94,6 +106,7 @@ async def test_linked_and_standalone_tips_are_independent_and_can_repeat() -> No
 async def test_linked_tip_rejected_for_non_paid_invoice(status: str) -> None:
     service = TipService(FakeSession())  # type: ignore[arg-type]
     service.repository = TipRepo(status)  # type: ignore[assignment]
+    service.rates = TipRates()  # type: ignore[assignment]
     with pytest.raises(TipInvoiceNotPaid):
         await service.create_tip(tip_payload())
 
@@ -102,6 +115,7 @@ async def test_linked_tip_rejected_for_non_paid_invoice(status: str) -> None:
 async def test_tip_validation_and_missing_invoice() -> None:
     service = TipService(FakeSession())  # type: ignore[arg-type]
     service.repository = TipRepo(None)  # type: ignore[assignment]
+    service.rates = TipRates()  # type: ignore[assignment]
     with pytest.raises(TipInvoiceNotFound):
         await service.create_tip(tip_payload())
     service.repository = TipRepo()  # type: ignore[assignment]
@@ -118,12 +132,31 @@ async def test_tip_conversion_uses_decimal_round_half_up() -> None:
     service = TipService(FakeSession())  # type: ignore[arg-type]
     repository = TipRepo()
     service.repository = repository  # type: ignore[assignment]
+    service.rates = TipRates("0.600000")  # type: ignore[assignment]
     await service.create_tip(tip_payload(amount_received="1.00", exchange_rate="0.600000",
                                           amount_usd_equivalent="1.67"))
     assert repository.tips[0].amount_usd_equivalent == Decimal("1.67")
     with pytest.raises(TipValidationError):
         await service.create_tip(tip_payload(amount_received="1.00", exchange_rate="0.600000",
                                               amount_usd_equivalent="1.66"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invoice_id", [None, 12])
+@pytest.mark.parametrize("rate,source", [("0.800000", "MANUAL"), ("0.900000", "CENTRAL_BANK")])
+async def test_tip_requires_current_locked_rate(invoice_id, rate, source):
+    service = TipService(FakeSession())
+    repository = TipRepo()
+    rates = TipRates(rate, source)
+    service.repository = repository
+    service.rates = rates
+    with pytest.raises(TipValidationError, match="exchange rate changed"):
+        await service.create_tip(tip_payload(invoice_id=invoice_id))
+    assert repository.tips == []
+    assert rates.locks == [True]
+    rates.current = SimpleNamespace(rate_to_usd=Decimal("0.900000"), source="MANUAL")
+    tip = await service.create_tip(tip_payload(invoice_id=invoice_id))
+    assert tip.id == 1
 
 
 class RateRepo:
