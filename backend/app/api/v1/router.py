@@ -17,6 +17,7 @@ from app.api.v1.invoices import router as invoices_router
 from app.api.v1.tips import router as tips_router
 from app.api.v1.exchange_rates import router as exchange_rates_router
 from app.db.session import get_db
+from app.db.schema_revision import database_revisions, migration_heads, revision_label
 from app.core.config import settings
 
 router = APIRouter()
@@ -34,12 +35,17 @@ async def reporting_settings() -> dict[str, str]:
 
 @router.get("/health", tags=["health"])
 async def health_check(db: AsyncSession = Depends(get_db)) -> JSONResponse:
-    """Check that the API can reach PostgreSQL."""
+    """Check PostgreSQL and report its migration revision."""
     try:
         await db.execute(text("SELECT 1"))
+        revisions = await db.run_sync(lambda session: database_revisions(session.connection()))
     except SQLAlchemyError:
-        return JSONResponse(status_code=503, content={"status": "unhealthy"})
-    return JSONResponse(status_code=200, content={"status": "healthy"})
+        return JSONResponse(status_code=503, content={"status": "unhealthy", "schema_revision": None})
+    healthy = revisions == migration_heads()
+    return JSONResponse(
+        status_code=200 if healthy else 503,
+        content={"status": "healthy" if healthy else "unhealthy", "schema_revision": revision_label(revisions)},
+    )
 
 
 # ── Future domain routers are included below ─────────────────────────────

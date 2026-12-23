@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "Nile Villas System"
     API_V1_PREFIX: str = "/api/v1"
     REPORTING_TIMEZONE: str = "Africa/Cairo"
+    SKIP_SCHEMA_REVISION_CHECK: bool = False
 
     @field_validator("REPORTING_TIMEZONE")
     @classmethod

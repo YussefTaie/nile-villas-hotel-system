@@ -36,6 +36,7 @@ DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/nile_vil
 SECRET_KEY=REPLACE_WITH_A_RANDOM_VALUE
 REPORTING_TIMEZONE=Africa/Cairo
 ECHO_SQL=False
+SKIP_SCHEMA_REVISION_CHECK=False
 ```
 
 The timezone must be an IANA name. Restart the backend and reload the browser
@@ -43,6 +44,12 @@ after changing it. Environment variables override the file. The frontend uses
 `/api/v1` by default. For development, `frontend/.env` can override
 `VITE_API_BASE_URL` and `VITE_API_PROXY_TARGET`. Keep the default API path
 for the single-PC production build.
+
+Startup checks that the database revision matches the Alembic head. Run
+`alembic upgrade head` from the backend directory after updating code.
+`SKIP_SCHEMA_REVISION_CHECK=True` bypasses the startup check when explicitly
+needed. The health endpoint still reports the database revision and returns 503
+when it differs from head. Check `/health` or `/api/v1/health`.
 
 ```powershell
 Set-Location backend

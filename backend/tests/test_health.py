@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
+from app.db.schema_revision import migration_heads
 from app.main import app
 
 
@@ -20,6 +21,9 @@ class FakeSession:
         self.execute_calls += 1
         if self.error is not None:
             raise self.error
+
+    async def run_sync(self, _function):
+        return migration_heads()
 
 
 @pytest.mark.asyncio
@@ -36,8 +40,9 @@ async def test_health_check_database_available(
 
     response = await client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy"}
+    assert response.json() == {"status": "healthy", "schema_revision": migration_heads()[0]}
     assert session.execute_calls == 1
+    assert (await client.get("/health")).json() == response.json()
 
 
 @pytest.mark.asyncio
@@ -54,9 +59,34 @@ async def test_health_check_database_unavailable(
 
     response = await client.get("/api/v1/health")
     assert response.status_code == 503
-    assert response.json() == {"status": "unhealthy"}
+    assert response.json() == {"status": "unhealthy", "schema_revision": None}
     assert "private connection details" not in response.text
     assert session.execute_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_health_reports_outdated_schema(client, monkeypatch):
+    session = FakeSession()
+
+    async def old_revision(_function):
+        return ("old",)
+
+    session.run_sync = old_revision
+
+    async def override_get_db():
+        yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+    response = await client.get("/health")
+    assert response.status_code == 503
+    assert response.json() == {"status": "unhealthy", "schema_revision": "old"}
+
+
+@pytest.mark.asyncio
+async def test_health_reports_migrated_postgres_revision(client, setup_database):
+    response = await client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["schema_revision"] == migration_heads()[0]
 
 
 @pytest.mark.asyncio
