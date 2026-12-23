@@ -1,7 +1,8 @@
 import logging
 
 import pytest
-from sqlalchemy.exc import SQLAlchemyError
+from psycopg import errors
+from sqlalchemy.exc import IntegrityError, ProgrammingError, SQLAlchemyError
 
 from app.api.v1.invoices import get_invoice_service
 from app.core.config import settings
@@ -56,15 +57,24 @@ async def test_startup_retries_connection_and_bounds_attempts(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_unhandled_database_error_is_json_and_logged(client, monkeypatch, caplog):
+@pytest.mark.parametrize("error,status,detail", [
+    (SQLAlchemyError("database details"), 500, "A database error occurred."),
+    (ProgrammingError(None, None, errors.UndefinedColumn("missing")), 500,
+     "The database schema may be out of date. Run alembic upgrade head."),
+    (ProgrammingError(None, None, errors.UndefinedTable("missing")), 500,
+     "The database schema may be out of date. Run alembic upgrade head."),
+    (IntegrityError(None, None, errors.UniqueViolation("duplicate")), 409,
+     "A database constraint was violated."),
+])
+async def test_unhandled_database_error_is_classified_and_logged(client, monkeypatch, caplog, error, status, detail):
     class BrokenService:
         async def list_invoices(self, **_kwargs):
-            raise SQLAlchemyError("database details")
+            raise error
 
     monkeypatch.setitem(app.dependency_overrides, get_invoice_service, BrokenService)
     with caplog.at_level(logging.ERROR, logger="app.main"):
         response = await client.get("/api/v1/invoices")
-    assert response.status_code == 500
-    assert response.json() == {"detail": "A database error occurred. The schema may be out of date."}
+    assert response.status_code == status
+    assert response.json() == {"detail": detail}
     assert "database details" not in response.text
     assert any(record.exc_info for record in caplog.records)

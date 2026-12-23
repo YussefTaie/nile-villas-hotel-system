@@ -15,7 +15,7 @@ if sys.platform == "win32":
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
 from app.api.v1.router import health_check, router as v1_router
 from app.core.config import settings
@@ -77,9 +77,16 @@ async def require_ready_database(request: Request, call_next):
 @app.exception_handler(SQLAlchemyError)
 async def database_error_handler(_request: Request, exc: SQLAlchemyError) -> JSONResponse:
     logger.error("Unhandled database error", exc_info=(type(exc), exc, exc.__traceback__))
+    if isinstance(exc, IntegrityError):
+        return JSONResponse(status_code=409, content={"detail": "A database constraint was violated."})
+    if isinstance(exc, DBAPIError) and getattr(exc.orig, "sqlstate", None) in {"42703", "42P01"}:
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "The database schema may be out of date. Run alembic upgrade head."},
+        )
     return JSONResponse(
         status_code=500,
-        content={"detail": "A database error occurred. The schema may be out of date."},
+        content={"detail": "A database error occurred."},
     )
 
 # Local Vite origins only. Normal browser requests use the Vite /api/v1 proxy;
