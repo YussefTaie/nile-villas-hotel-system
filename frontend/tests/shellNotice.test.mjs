@@ -4,6 +4,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { createServer } from 'vite';
+import { readFile } from 'node:fs/promises';
+
+test('the notice cannot move page content when it appears or clears', async () => {
+  const css = await readFile(new URL('../src/app/shell/shell.css', import.meta.url), 'utf8');
+  assert.match(css, /\.app-shell__notice-slot \{ height: 4px; \}/);
+  assert.match(css, /\.app-shell__notice-slot \.ui-alert \{\s*position: fixed/);
+});
 
 test('schema notice is inside the shell below the header and clears when ready', async () => {
   const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
