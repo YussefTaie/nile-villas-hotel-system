@@ -45,7 +45,11 @@ after changing it. Environment variables override the file. The frontend uses
 `VITE_API_BASE_URL` and `VITE_API_PROXY_TARGET`. Keep the default API path
 for the single-PC production build.
 
-Startup checks that the database revision matches the Alembic head. Run
+Startup checks that the database revision matches the Alembic head. Connection
+attempts are bounded by `DATABASE_STARTUP_ATTEMPTS` (default 10) and
+`DATABASE_STARTUP_TIMEOUT_SECONDS` (default 30). If PostgreSQL is unavailable
+or the revision differs, the UI remains available and API requests return 503.
+The app periodically retries and resumes API service when the database is ready. Run
 `alembic upgrade head` from the backend directory after updating code.
 `SKIP_SCHEMA_REVISION_CHECK=True` bypasses the startup check when explicitly
 needed. The health endpoint still reports the database revision and returns 503

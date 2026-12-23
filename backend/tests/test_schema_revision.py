@@ -6,43 +6,53 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.v1.invoices import get_invoice_service
 from app.core.config import settings
 from app.db import schema_revision
+from app.db.session import get_db
+from app.db.schema_revision import SchemaStatus
 from app.main import app, lifespan
 
 
-class Connection:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_args):
-        return False
-
-    async def run_sync(self, _function):
-        return ("old",)
-
-
 class Engine:
-    def connect(self):
-        return Connection()
-
     async def dispose(self):
         pass
 
 
 @pytest.mark.asyncio
-async def test_startup_refuses_mismatched_revision_and_can_be_skipped(monkeypatch):
-    monkeypatch.setattr(settings, "SKIP_SCHEMA_REVISION_CHECK", False)
-    monkeypatch.setattr(schema_revision, "engine", Engine())
-    monkeypatch.setattr(schema_revision, "migration_heads", lambda: ("head",))
+async def test_stale_schema_starts_degraded_and_blocks_api(client, monkeypatch):
+    async def stale():
+        return SchemaStatus(("old",), ("head",))
+
+    monkeypatch.setattr("app.main.wait_for_schema", stale)
     monkeypatch.setattr("app.main.engine", Engine())
-    with pytest.raises(RuntimeError, match="old.*head"):
-        async with lifespan(app):
-            pytest.fail("Startup should have been refused")
-    monkeypatch.setattr(schema_revision, "migration_heads", lambda: ("old",))
+    monkeypatch.setattr(app.state, "schema_status", None, raising=False)
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: None)
     async with lifespan(app):
+        health = await client.get("/health")
+        assert health.status_code == 503
+        assert health.json()["schema_revision"] == "old"
+        assert health.json()["expected_revision"] == "head"
+        response = await client.get("/api/v1/invoices")
+        assert response.status_code == 503
+        assert "alembic upgrade head" in response.json()["detail"]
+        assert (await client.get("/api/v1/settings/reporting")).status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_startup_retries_connection_and_bounds_attempts(monkeypatch):
+    calls = []
+
+    async def unavailable():
+        calls.append(1)
+        raise OSError("database not ready")
+
+    async def no_delay(_seconds):
         pass
-    monkeypatch.setattr(settings, "SKIP_SCHEMA_REVISION_CHECK", True)
-    async with lifespan(app):
-        pass
+
+    monkeypatch.setattr(schema_revision, "read_schema_status", unavailable)
+    monkeypatch.setattr(schema_revision.asyncio, "sleep", no_delay)
+    monkeypatch.setattr(settings, "DATABASE_STARTUP_ATTEMPTS", 3)
+    status = await schema_revision.wait_for_schema()
+    assert len(calls) == 3
+    assert not status.ready and status.current is None
 
 
 @pytest.mark.asyncio

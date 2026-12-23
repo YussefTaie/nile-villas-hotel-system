@@ -5,7 +5,7 @@ included here so that ``app/main.py`` only needs to mount this single
 router.
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -34,17 +34,28 @@ async def reporting_settings() -> dict[str, str]:
 
 
 @router.get("/health", tags=["health"])
-async def health_check(db: AsyncSession = Depends(get_db)) -> JSONResponse:
+async def health_check(request: Request, db: AsyncSession = Depends(get_db)) -> JSONResponse:
     """Check PostgreSQL and report its migration revision."""
+    state = getattr(request.app.state, "schema_status", None)
+    expected = migration_heads()
+    if state is not None and not state.ready:
+        return JSONResponse(status_code=503, content={
+            "status": "unhealthy", "schema_revision": state.actual_label,
+            "expected_revision": revision_label(state.expected), "timezone": settings.REPORTING_TIMEZONE,
+        })
     try:
         await db.execute(text("SELECT 1"))
         revisions = await db.run_sync(lambda session: database_revisions(session.connection()))
     except SQLAlchemyError:
-        return JSONResponse(status_code=503, content={"status": "unhealthy", "schema_revision": None})
-    healthy = revisions == migration_heads()
+        revisions = None
+    healthy = revisions == expected
     return JSONResponse(
         status_code=200 if healthy else 503,
-        content={"status": "healthy" if healthy else "unhealthy", "schema_revision": revision_label(revisions)},
+        content={
+            "status": "healthy" if healthy else "unhealthy",
+            "schema_revision": revision_label(revisions) if revisions is not None else None,
+            "expected_revision": revision_label(expected), "timezone": settings.REPORTING_TIMEZONE,
+        },
     )
 
 

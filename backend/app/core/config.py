@@ -4,6 +4,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import field_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve .env relative to the backend root (two levels up from this file).
@@ -29,6 +30,10 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     REPORTING_TIMEZONE: str = "Africa/Cairo"
     SKIP_SCHEMA_REVISION_CHECK: bool = False
+    DATABASE_STARTUP_ATTEMPTS: int = Field(default=10, ge=1, le=100)
+    DATABASE_STARTUP_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
+    DATABASE_STARTUP_ATTEMPTS: int = 10
+    DATABASE_STARTUP_TIMEOUT_SECONDS: float = 30
 
     @field_validator("REPORTING_TIMEZONE")
     @classmethod

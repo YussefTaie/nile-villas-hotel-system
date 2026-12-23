@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import sys
 import logging
 from pathlib import Path
+from contextlib import suppress
 
 # On Windows, Psycopg 3's async driver requires the SelectorEventLoop.
 if sys.platform == "win32":
@@ -19,18 +20,35 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.v1.router import health_check, router as v1_router
 from app.core.config import settings
 from app.db.session import engine
-from app.db.schema_revision import check_schema_revision
+from app.db.schema_revision import wait_for_schema
 from app.frontend import serve_frontend
+
+
+async def recover_database(app: FastAPI) -> None:
+    while not app.state.schema_status.ready:
+        await asyncio.sleep(10)
+        app.state.schema_status = await wait_for_schema()
+    logger.info("Database is ready; API routes are available.")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application-wide startup and shutdown resources."""
     # ── Startup ──────────────────────────────────────────────────────────
+    recovery = None
     try:
-        await check_schema_revision()
+        _app.state.schema_status = await wait_for_schema()
+        if _app.state.schema_status.ready:
+            logger.info("Database startup check completed.")
+        else:
+            logger.warning("Starting in degraded mode. %s", _app.state.schema_status.message)
+            recovery = asyncio.create_task(recover_database(_app))
         yield
     finally:
+        if recovery is not None:
+            recovery.cancel()
+            with suppress(asyncio.CancelledError):
+                await recovery
         await engine.dispose()
 
 
@@ -40,6 +58,20 @@ app = FastAPI(
 )
 
 logger = logging.getLogger(__name__)
+
+
+@app.middleware("http")
+async def require_ready_database(request: Request, call_next):
+    path = request.url.path
+    prefix = settings.API_V1_PREFIX
+    status = getattr(request.app.state, "schema_status", None)
+    if (
+        status is not None and not status.ready
+        and (path == prefix or path.startswith(prefix + "/"))
+        and path != prefix + "/health"
+    ):
+        return JSONResponse(status_code=503, content={"detail": status.message})
+    return await call_next(request)
 
 
 @app.exception_handler(SQLAlchemyError)

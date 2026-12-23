@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.db.schema_revision import migration_heads
+from app.core.config import settings
 from app.main import app
 
 
@@ -40,7 +41,8 @@ async def test_health_check_database_available(
 
     response = await client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "healthy", "schema_revision": migration_heads()[0]}
+    assert response.json() == {"status": "healthy", "schema_revision": migration_heads()[0],
+                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE}
     assert session.execute_calls == 1
     assert (await client.get("/health")).json() == response.json()
 
@@ -59,7 +61,8 @@ async def test_health_check_database_unavailable(
 
     response = await client.get("/api/v1/health")
     assert response.status_code == 503
-    assert response.json() == {"status": "unhealthy", "schema_revision": None}
+    assert response.json() == {"status": "unhealthy", "schema_revision": None,
+                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE}
     assert "private connection details" not in response.text
     assert session.execute_calls == 1
 
@@ -79,7 +82,8 @@ async def test_health_reports_outdated_schema(client, monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
     response = await client.get("/health")
     assert response.status_code == 503
-    assert response.json() == {"status": "unhealthy", "schema_revision": "old"}
+    assert response.json() == {"status": "unhealthy", "schema_revision": "old",
+                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE}
 
 
 @pytest.mark.asyncio
