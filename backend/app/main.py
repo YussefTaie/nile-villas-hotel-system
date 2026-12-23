@@ -24,12 +24,21 @@ from app.db.schema_revision import wait_for_schema
 from app.frontend import serve_frontend
 
 
+logger = logging.getLogger("app.main")
+_stdout_handler: logging.StreamHandler | None = None
+
+
 def configure_logging() -> None:
-    logging.basicConfig(
-        level=settings.LOG_LEVEL,
-        stream=sys.stdout,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    global _stdout_handler
+    if _stdout_handler is None or _stdout_handler.stream is not sys.stdout:
+        if _stdout_handler is not None:
+            logger.removeHandler(_stdout_handler)
+        # StreamHandler flushes its stream after every emitted record.
+        _stdout_handler = logging.StreamHandler(sys.stdout)
+        _stdout_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        logger.addHandler(_stdout_handler)
+    logger.setLevel(settings.LOG_LEVEL)
+    logger.propagate = False
 
 
 async def recover_database(app: FastAPI) -> None:
@@ -67,9 +76,6 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     lifespan=lifespan,
 )
-
-logger = logging.getLogger(__name__)
-
 
 @app.middleware("http")
 async def require_ready_database(request: Request, call_next):

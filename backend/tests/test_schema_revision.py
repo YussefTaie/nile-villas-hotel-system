@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.db import schema_revision
 from app.db.session import get_db
 from app.db.schema_revision import SchemaStatus
-from app.main import app, configure_logging, lifespan, recover_database, run_server
+from app.main import app, configure_logging, lifespan, logger, recover_database, run_server
 
 
 class Engine:
@@ -17,15 +17,34 @@ class Engine:
         pass
 
 
+@pytest.fixture(autouse=True)
+def capture_app_logs(caplog, monkeypatch):
+    monkeypatch.setattr(logger, "propagate", False)
+    logger.addHandler(caplog.handler)
+    yield
+    logger.removeHandler(caplog.handler)
+
+
 def test_logging_uses_configured_level_and_stdout(monkeypatch):
+    import io
     import sys
 
-    options = {}
+    class Output(io.StringIO):
+        flushes = 0
+
+        def flush(self):
+            self.flushes += 1
+            super().flush()
+
+    output = Output()
     monkeypatch.setattr(settings, "LOG_LEVEL", "DEBUG")
-    monkeypatch.setattr(logging, "basicConfig", lambda **kwargs: options.update(kwargs))
-    configure_logging()
-    assert options["level"] == "DEBUG"
-    assert options["stream"] is sys.stdout
+    with monkeypatch.context() as context:
+        context.setattr(sys, "stdout", output)
+        configure_logging()
+        logger.info("startup test")
+    assert logger.name == "app.main"
+    assert "app.main startup test" in output.getvalue()
+    assert output.flushes >= 1
 
 
 def test_production_server_uses_selector_loop(monkeypatch):
