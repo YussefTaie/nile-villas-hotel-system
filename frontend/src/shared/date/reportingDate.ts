@@ -55,3 +55,8 @@ export function reportingDateBoundary(day: string, end: boolean, timeZone = getR
 export function formatOperationalDateTime(value: string | null | undefined, timeZone = getReportingTimezone()): string {
   return value ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value)) : '—';
 }
+
+export function formatReportingDate(day: string, timeZone = getReportingTimezone()): string {
+  const boundary = reportingDateBoundary(day, false, timeZone);
+  return boundary ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone }).format(new Date(boundary)) : '—';
+}

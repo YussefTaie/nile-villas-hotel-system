@@ -7,7 +7,7 @@ import { Icon } from '../../../shared/ui/Icon';
 import { PageContainer } from '../../../shared/ui/PageContainer';
 import { PageHeading } from '../../../shared/ui/PageHeading';
 import { decimalToMinor, formatMinor, formatUsd } from '../../invoices/domain/invoice';
-import { getReportingTimezone, reportingDateKey } from '../../../shared/date/reportingDate';
+import { formatReportingDate, getReportingTimezone, reportingDateKey } from '../../../shared/date/reportingDate';
 import type { CurrencyFinancialSummary, DashboardCurrency, TransactionSummary } from '../domain/dashboard';
 import { useDashboardSummary } from './hooks/useDashboardSummary';
 import './dashboard.css';
@@ -48,8 +48,8 @@ export function DashboardPage() {
     setParams(next, { replace: true });
   };
   const periodLabel = (start: string, end: string) => start === end
-    ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${start}T12:00:00Z`))
-    : `${start} – ${end}`;
+    ? formatReportingDate(start)
+    : `${formatReportingDate(start)} – ${formatReportingDate(end)}`;
   const summary = data.summary;
   const noActivity = Boolean(summary && summary.invoiceSales.completedInvoiceCount === 0 && summary.paymentCollections.recordCount === 0 && summary.tips.recordCount === 0);
 
