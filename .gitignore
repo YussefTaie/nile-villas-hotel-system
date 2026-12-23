@@ -87,4 +87,5 @@ $RECYCLE.BIN/
 .DS_Store
 
 stitch_boutique_hotel_billing_system/
+.runtime/
 

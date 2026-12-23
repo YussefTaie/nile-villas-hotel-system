@@ -1,0 +1,151 @@
+# Nile Villas hotel billing
+
+Nile Villas records guest invoices, payments and independent tips. Staff manage
+the product catalog and exchange rates, resume or cancel open invoices, and
+review sales and collections by reporting date. The backend uses FastAPI,
+SQLAlchemy, Alembic and PostgreSQL. The frontend uses React and Vite.
+
+## Windows prerequisites
+
+Install Python 3.13, Node.js 22.13 or newer, and PostgreSQL 18. Make
+`python`, `node`, `npm.cmd`, `psql`, `createdb`, `pg_dump` and
+`pg_restore` available in PowerShell. Open PowerShell in the repository root.
+The commands below assume PostgreSQL is on this PC at port 5432.
+
+## Install and initialize
+
+Create the database using your PostgreSQL administrator account. Enter its
+password when prompted. Use a separate application database account if one is
+already provisioned and substitute its name and password in the URL.
+
+```powershell
+createdb -h localhost -p 5432 -U postgres -W nile_villas_system
+python -m venv backend/.venv
+backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
+Copy-Item backend/.env.example backend/.env
+notepad backend/.env
+```
+
+Set these values in `backend/.env`. Replace the example password and secret.
+URL-encode special characters in the database username and password.
+
+```dotenv
+PROJECT_NAME=Nile Villas System
+API_V1_PREFIX=/api/v1
+DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/nile_villas_system
+SECRET_KEY=REPLACE_WITH_A_RANDOM_VALUE
+REPORTING_TIMEZONE=Africa/Cairo
+ECHO_SQL=False
+```
+
+The timezone must be an IANA name. Restart the backend and reload the browser
+after changing it. Environment variables override the file. The frontend uses
+`/api/v1` by default. For development, `frontend/.env` can override
+`VITE_API_BASE_URL` and `VITE_API_PROXY_TARGET`. Keep the default API path
+for the single-PC production build.
+
+```powershell
+Set-Location backend
+./.venv/Scripts/python.exe -m alembic upgrade head
+Set-Location ../frontend
+npm.cmd ci
+Set-Location ..
+```
+
+## Development
+
+Run the backend in one PowerShell window.
+
+```powershell
+Set-Location backend
+./.venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Run the frontend in another window from the repository root.
+
+```powershell
+Set-Location frontend
+npm.cmd run dev
+```
+
+Open http://127.0.0.1:5173. The Vite server forwards API requests to port 8000.
+The API documentation is at http://127.0.0.1:8000/docs. Use Ctrl+C to stop
+each development server.
+
+## Run on one Windows PC
+
+Stop development servers first. From the repository root, migrate and build.
+
+```powershell
+Set-Location backend
+./.venv/Scripts/python.exe -m alembic upgrade head
+Set-Location ../frontend
+npm.cmd ci
+npm.cmd run build
+Set-Location ..
+./scripts/start.ps1
+```
+
+Open http://127.0.0.1:8000 in the browser on that PC. FastAPI serves the built
+frontend and API together. The start script runs the backend in the background
+and writes logs under `.runtime`. PostgreSQL must be running. Stop the app with
+
+```powershell
+./scripts/stop.ps1
+```
+
+After updating code, stop the app, back up the database, run migrations and
+rebuild the frontend as above, then start it again. The stop script terminates
+the recorded backend process tree. This setup is intended for the local PC.
+
+## PostgreSQL backup and restore
+
+Run these commands in PowerShell from the repository root. Keep backups in a
+separate protected location and retain copies off the PC. Enter the database
+password when prompted. The example saves a custom-format archive locally.
+
+```powershell
+New-Item -ItemType Directory -Force backups | Out-Null
+$backup = "backups/nile-villas-$(Get-Date -Format yyyyMMdd-HHmmss).dump"
+pg_dump -h localhost -p 5432 -U postgres -W -Fc -f $backup nile_villas_system
+if ($LASTEXITCODE -ne 0) { throw "Backup failed" }
+pg_restore --list $backup
+```
+
+Restore into a new, empty database. Replace the archive path with the file
+you intend to restore. This leaves the existing database untouched.
+
+```powershell
+$backup = "backups/nile-villas-YYYYMMDD-HHMMSS.dump"
+createdb -h localhost -p 5432 -U postgres -W nile_villas_restore
+if ($LASTEXITCODE -ne 0) { throw "Database creation failed" }
+pg_restore -h localhost -p 5432 -U postgres -W --exit-on-error --no-owner -d nile_villas_restore $backup
+if ($LASTEXITCODE -ne 0) { throw "Restore failed" }
+```
+
+Verify the restored database before switching `DATABASE_URL` to it. Stop the
+app before switching, then run `alembic upgrade head` against the restored
+database and restart. Retain the original database until verification is complete.
+
+## Tests and maintenance
+
+Create a new, empty disposable database with a name ending in `_test`. Tests
+drop and recreate its public schema. Never use a database containing hotel data.
+
+```powershell
+createdb -h localhost -p 5432 -U postgres -W nile_villas_system_test
+$env:TEST_DATABASE_URL = "postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/nile_villas_system_test"
+Set-Location backend
+./.venv/Scripts/python.exe -m pytest -q
+Set-Location ../frontend
+node --experimental-strip-types --test tests/reportingDate.test.mjs tests/creationAttempt.test.mjs
+npm.cmd run typecheck
+Set-Location ..
+Remove-Item Env:TEST_DATABASE_URL
+```
+
+Creation request keys and retry behavior are described in
+[`backend/IDEMPOTENCY.md`](backend/IDEMPOTENCY.md). The manual schema recovery
+script in `backend/scripts` is only for the specific missing-table situation
+described in its header. Inspect and back up the database before using it.
+Normal installations use Alembic.

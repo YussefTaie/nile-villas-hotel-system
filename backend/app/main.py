@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 import sys
+from pathlib import Path
 
 # On Windows, Psycopg 3's async driver requires the SelectorEventLoop.
 if sys.platform == "win32":
@@ -15,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import router as v1_router
 from app.core.config import settings
 from app.db.session import engine
+from app.frontend import serve_frontend
 
 
 @asynccontextmanager
@@ -44,9 +46,10 @@ app.add_middleware(
     ],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "Idempotency-Key"],
 )
 
 # Mount the v1 API router under its versioned prefix.
 app.include_router(v1_router, prefix=settings.API_V1_PREFIX)
+serve_frontend(app, Path(__file__).resolve().parents[2] / "frontend" / "dist", settings.API_V1_PREFIX)
 
