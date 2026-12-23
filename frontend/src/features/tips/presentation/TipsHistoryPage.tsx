@@ -14,6 +14,7 @@ import { decimalToMinor, formatMinor, paymentUsdCents } from '../../invoices/dom
 import type { Invoice } from '../../invoices/domain/invoice';
 import type { TipCreateInput, TipCurrency, TipPaymentMethod, TipRateSource } from '../domain/tip';
 import { useTipsHistory } from './hooks/useTipsHistory';
+import { creationAttemptFor, type CreationAttempt } from '../../../shared/api/creationAttempt';
 import './tipsHistory.css';
 
 const PAGE_SIZE = 10;
@@ -87,6 +88,7 @@ function RecordTipDialog({ open, onClose, onSuccess, history }: { open: boolean;
   const [method, setMethod] = useState<TipPaymentMethod>('CASH');
   const [formError, setFormError] = useState<string | null>(null);
   const submittingGuard = useRef(false);
+  const creationAttempt = useRef<CreationAttempt | null>(null);
   const rate = currency === 'USD' ? { rateToUsd: '1.000000', source: 'BASE' as const } : history.rates.find((value) => value.currency === currency);
   const usdCents = rate ? paymentUsdCents(amount, rate.rateToUsd) : null;
   const equivalent = usdCents === null ? null : formatMinor(usdCents, 'USD');
@@ -111,7 +113,10 @@ function RecordTipDialog({ open, onClose, onSuccess, history }: { open: boolean;
     if (submittingGuard.current) return;
     submittingGuard.current = true;
     try {
-      const created = await history.createTip(input);
+      const payload = JSON.stringify(input);
+      creationAttempt.current = creationAttemptFor(creationAttempt.current, payload);
+      const created = await history.createTip(input, creationAttempt.current.key);
+      creationAttempt.current = null;
       onSuccess(`Tip recorded${created.invoiceNumber ? ` for ${created.invoiceNumber}` : ''}.`);
       setAmount(''); setInvoiceSearch(''); setSelectedInvoice(null); setAssociation('standalone'); setCurrency('USD'); setMethod('CASH');
       onClose();

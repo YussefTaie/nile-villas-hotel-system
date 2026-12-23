@@ -11,6 +11,7 @@ from app.models.payment import Payment
 from app.repositories.invoices import InvoiceRepository
 from app.schemas.invoices import InvoiceStatus, PaymentCreate
 from app.services.exchange_rates import rate_matches_current
+from app.services.idempotency import find_creation
 
 
 class InvoiceNotFound(Exception):
@@ -42,9 +43,16 @@ class InvoiceService:
         self.session = session
         self.repository = InvoiceRepository(session)
 
-    async def create_invoice(self) -> Invoice:
+    async def create_invoice(self, idempotency_key: str | None = None) -> Invoice:
         async with self.session.begin():
+            if idempotency_key is not None:
+                existing = await find_creation(self.session, Invoice, "create_invoice", idempotency_key)
+                if existing is not None:
+                    detail = await self.repository.get_invoice_detail(existing.id)
+                    assert detail is not None
+                    return detail
             invoice = await self.repository.create_invoice()
+            invoice.idempotency_key = idempotency_key
             await self.session.flush()
             detail = await self.repository.get_invoice_detail(invoice.id)
             assert detail is not None

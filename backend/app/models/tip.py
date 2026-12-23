@@ -3,7 +3,7 @@
 from decimal import Decimal
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, Index, Numeric, String, func, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, Index, Numeric, String, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -13,6 +13,7 @@ from app.models.base import Base
 class Tip(Base):
     __tablename__ = "tips"
     __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_tips_idempotency_key"),
         CheckConstraint("currency IN ('USD', 'EUR', 'EGP')", name="ck_tips_currency"),
         CheckConstraint("amount_received > 0", name="ck_tips_amount_positive"),
         CheckConstraint("exchange_rate > 0", name="ck_tips_exchange_rate_positive"),
@@ -28,6 +29,7 @@ class Tip(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
     invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id", ondelete="RESTRICT"))
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     amount_received: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)

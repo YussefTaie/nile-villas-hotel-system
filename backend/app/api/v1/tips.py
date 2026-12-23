@@ -3,12 +3,13 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.schemas.tips import TipCreate, TipPage, TipRead
 from app.services.tips import TipInvoiceNotFound, TipInvoiceNotPaid, TipService, TipValidationError
+from app.services.idempotency import IdempotencyConflict
 
 router = APIRouter()
 InvoiceId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
@@ -27,11 +28,17 @@ async def _run(operation):
         raise HTTPException(status_code=409, detail="Tips can only be linked to PAID invoices") from exc
     except TipValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/tips", response_model=TipRead, status_code=status.HTTP_201_CREATED, tags=["tips"])
-async def create_tip(payload: TipCreate, service: TipService = Depends(get_tip_service)) -> TipRead:
-    return await _run(service.create_tip(payload))
+async def create_tip(
+    payload: TipCreate, service: TipService = Depends(get_tip_service),
+    idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None,
+) -> TipRead:
+    return await _run(service.create_tip(payload, idempotency_key) if idempotency_key is not None
+                      else service.create_tip(payload))
 
 
 @router.get("/tips", response_model=TipPage, tags=["tips"])

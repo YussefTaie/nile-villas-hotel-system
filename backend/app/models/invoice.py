@@ -17,6 +17,7 @@ class Invoice(TimestampMixin, Base):
     __tablename__ = "invoices"
     __table_args__ = (
         UniqueConstraint("invoice_number", name="uq_invoices_invoice_number"),
+        UniqueConstraint("idempotency_key", name="uq_invoices_idempotency_key"),
         CheckConstraint("status IN ('OPEN', 'PAID', 'CANCELLED')", name="ck_invoices_status"),
         CheckConstraint("total_amount_usd >= 0", name="ck_invoices_total_nonnegative"),
         CheckConstraint(
@@ -30,6 +31,7 @@ class Invoice(TimestampMixin, Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
     invoice_number: Mapped[str] = mapped_column(
         String(32), nullable=False, server_default=text("generate_invoice_number()")
     )

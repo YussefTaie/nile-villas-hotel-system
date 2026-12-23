@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, TypeVar
 from collections.abc import Awaitable
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -55,8 +55,12 @@ async def _run(operation: Awaitable[T]) -> T:
     status_code=status.HTTP_201_CREATED,
     tags=["invoices"],
 )
-async def create_invoice(service: InvoiceService = Depends(get_invoice_service)) -> InvoiceRead:
-    return await _run(service.create_invoice())
+async def create_invoice(
+    service: InvoiceService = Depends(get_invoice_service),
+    idempotency_key: Annotated[str | None, Header(min_length=1, max_length=128)] = None,
+) -> InvoiceRead:
+    return await _run(service.create_invoice(idempotency_key) if idempotency_key is not None
+                      else service.create_invoice())
 
 
 @router.get("/invoices", response_model=InvoicePage, tags=["invoices"])

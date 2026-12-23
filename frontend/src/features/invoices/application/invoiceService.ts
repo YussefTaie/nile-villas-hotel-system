@@ -2,7 +2,7 @@ import type { InvoiceRepository } from './InvoiceRepository';
 
 export function createInvoiceService(repository: InvoiceRepository) {
   return {
-    create: () => repository.create(),
+    create: (key: string) => repository.create(key),
     listInvoices: (query: Parameters<typeof repository.listInvoices>[0]) => repository.listInvoices(query),
     get: (invoiceId: number) => repository.get(invoiceId),
     listPayments: (invoiceId: number) => repository.listPayments(invoiceId),

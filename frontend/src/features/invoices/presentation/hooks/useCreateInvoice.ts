@@ -21,6 +21,7 @@ function errorMessage(error: unknown): string {
 
 export function useCreateInvoice() {
   const invoiceId = useRef<number | null>(null);
+  const creationKey = useRef<string | null>(null);
   const operationLock = useRef(false);
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
   const [pending, setPending] = useState(false);
@@ -36,7 +37,8 @@ export function useCreateInvoice() {
     try {
       let id = invoiceId.current;
       if (id === null) {
-        const created = await service.create();
+        creationKey.current ??= crypto.randomUUID();
+        const created = await service.create(creationKey.current);
         id = created.id;
         invoiceId.current = id;
       }

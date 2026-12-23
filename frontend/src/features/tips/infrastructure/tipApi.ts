@@ -47,8 +47,10 @@ export const tipApi: TipRepository = {
     }));
     return { ...page, items: page.items.map((tip) => mapTip(tip, tip.invoice_id === null ? null : invoiceNumbers.get(tip.invoice_id) ?? null)) };
   },
-  async create(input) {
-    const tip = await request<TipResponse>('/tips', { method: 'POST', body: JSON.stringify(mapCreate(input)) });
+  async create(input, key) {
+    const tip = await request<TipResponse>('/tips', {
+      method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(mapCreate(input)),
+    });
     let invoiceNumber: string | null = null;
     if (tip.invoice_id !== null) {
       try { invoiceNumber = (await request<InvoiceNumberResponse>(`/invoices/${tip.invoice_id}`)).invoice_number; } catch { /* Creation is authoritative; the optional label can be reloaded later. */ }

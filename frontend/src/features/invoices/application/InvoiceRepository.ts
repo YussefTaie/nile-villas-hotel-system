@@ -1,7 +1,7 @@
 import type { CheckoutPaymentInput, InvoiceDetail, InvoiceListQuery, InvoicePage, InvoicePayment, InvoiceTip } from '../domain/invoice';
 
 export interface InvoiceRepository {
-  create(): Promise<{ id: number; invoiceNumber: string }>;
+  create(idempotencyKey: string): Promise<{ id: number; invoiceNumber: string }>;
   listInvoices(query: InvoiceListQuery): Promise<InvoicePage>;
   get(invoiceId: number): Promise<InvoiceDetail>;
   listPayments(invoiceId: number): Promise<InvoicePayment[]>;

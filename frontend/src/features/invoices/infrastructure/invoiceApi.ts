@@ -45,8 +45,8 @@ function mapDetail(value: DetailResponse): InvoiceDetail {
 }
 
 export const invoiceApi: InvoiceRepository = {
-  async create() {
-    const value = await request<InvoiceResponse>('/invoices', { method: 'POST' });
+  async create(key) {
+    const value = await request<InvoiceResponse>('/invoices', { method: 'POST', headers: { 'Idempotency-Key': key } });
     return { id: value.id, invoiceNumber: value.invoice_number };
   },
   async listInvoices(query: InvoiceListQuery) {

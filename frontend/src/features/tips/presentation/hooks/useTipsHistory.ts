@@ -50,10 +50,10 @@ export function useTipsHistory(query: TipListQuery) {
     } finally { setInvoiceSearchLoading(false); }
   }, []);
 
-  const createTip = useCallback(async (input: TipCreateInput) => {
+  const createTip = useCallback(async (input: TipCreateInput, key: string) => {
     setSubmitting(true);
     try {
-      const tip = await service.create(input);
+      const tip = await service.create(input, key);
       reload();
       return tip;
     } finally { setSubmitting(false); }
