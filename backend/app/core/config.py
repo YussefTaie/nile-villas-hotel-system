@@ -1,10 +1,11 @@
 """Application configuration loaded from environment variables."""
 
 from pathlib import Path
+import sys
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import field_validator
+from pydantic import ValidationError, field_validator
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -53,6 +54,18 @@ class Settings(BaseSettings):
     SECRET_KEY: str
 
 
+def load_settings() -> Settings:
+    try:
+        return Settings()  # type: ignore[call-arg]
+    except ValidationError as exc:
+        problems = [
+            f"{'.'.join(map(str, error['loc']))}: {' '.join(error['msg'].split())}"
+            for error in exc.errors(include_input=False, include_url=False, include_context=False)
+        ]
+        print(f"Configuration error: {'; '.join(problems)}", file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
+
+
 # Single, shared instance — import this wherever settings are needed.
-settings = Settings()  # type: ignore[call-arg]
+settings = load_settings()
 
