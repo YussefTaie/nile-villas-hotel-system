@@ -1,6 +1,7 @@
 .app-shell { min-height: 100vh; }
 .app-shell__main { min-height: 100vh; padding-left: var(--layout-sidebar-width); }
 .app-shell__content { min-height: 100vh; padding-top: var(--layout-topbar-height); }
+.app-shell__notice-slot { height: 64px; display: flex; align-items: center; padding: 8px var(--margin); }
 .sidebar {
   position: fixed; inset: 0 auto 0 0; z-index: 20; display: flex; flex-direction: column;
   width: var(--layout-sidebar-width); padding: var(--space-md); background: var(--surface-container-low);
@@ -28,4 +29,5 @@
   .sidebar__link { flex: 0 0 auto; }
   .top-bar { inset: 0 0 auto; height: 64px; padding: 0 16px; }
   .app-shell__content { min-height: calc(100vh - 64px); padding-top: 0; }
+  .app-shell__notice-slot { height: 112px; padding: 8px 16px; }
 }

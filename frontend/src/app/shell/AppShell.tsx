@@ -3,13 +3,18 @@ import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import './shell.css';
 
-export function AppShell() {
+export function AppShell({ degraded }: { degraded: string | null }) {
   return (
     <div className="app-shell">
       <Sidebar />
       <div className="app-shell__main">
         <TopBar />
-        <main className="app-shell__content"><Outlet /></main>
+        <main className="app-shell__content">
+          <div className="app-shell__notice-slot">
+            {degraded && <div className="ui-alert ui-alert--warning" role="status">{degraded}</div>}
+          </div>
+          <Outlet />
+        </main>
       </div>
     </div>
   );

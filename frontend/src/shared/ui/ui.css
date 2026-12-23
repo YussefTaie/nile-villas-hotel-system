@@ -49,6 +49,8 @@
 .ui-table__empty { height: 96px !important; color: var(--secondary) !important; text-align: center; }
 .async-state { display: flex; min-height: 88px; align-items: center; justify-content: center; gap: var(--space-sm); color: var(--secondary); }
 .async-state--error { color: var(--error); }
+.ui-alert { width: 100%; padding: 10px 16px; border: 1px solid; border-radius: var(--radius-lg); line-height: 1.4; }
+.ui-alert--warning { border-color: #e8cfcc; background: #f8edeb; color: #8e3b33; }
 .async-state__spinner { width: 18px; height: 18px; border: 2px solid var(--outline-variant); border-top-color: var(--primary-container); border-radius: 50%; animation: spin 800ms linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .ui-dialog { width: min(100% - 32px, 560px); max-width: 100%; max-height: min(88vh, 900px); padding: 0; overflow: auto; border: 1px solid var(--outline-variant); border-radius: var(--radius-xl); background: var(--surface-container-lowest); color: var(--on-surface); box-shadow: var(--shadow-level-4); }

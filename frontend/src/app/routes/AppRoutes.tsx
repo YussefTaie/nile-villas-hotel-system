@@ -11,10 +11,10 @@ import { InvoiceDetailsPage } from '../../features/invoices/presentation/Invoice
 import { TipsHistoryPage } from '../../features/tips/presentation/TipsHistoryPage';
 import { DashboardPage } from '../../features/dashboard/presentation/DashboardPage';
 
-export function AppRoutes() {
+export function AppRoutes({ degraded }: { degraded: string | null }) {
   return (
     <Routes>
-      <Route element={<AppShell />}>
+      <Route element={<AppShell degraded={degraded} />}>
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         {appRoutes.filter(({ path }) => path !== '/dashboard' && path !== '/invoices/new' && path !== '/invoices' && path !== '/products' && path !== '/settings/exchange-rates' && path !== '/tips').map(({ path, label }) => (
