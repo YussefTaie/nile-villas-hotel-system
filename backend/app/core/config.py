@@ -1,6 +1,7 @@
 """Application configuration loaded from environment variables."""
 
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import field_validator
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     DATABASE_STARTUP_ATTEMPTS: int = Field(default=10, ge=1, le=100)
     DATABASE_STARTUP_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
     BACKUP_RETENTION_COUNT: int = Field(default=10, ge=1)
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     @field_validator("REPORTING_TIMEZONE")
     @classmethod

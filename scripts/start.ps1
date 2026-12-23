@@ -28,7 +28,7 @@ try {
     Pop-Location
 }
 Write-Output "Starting backend..."
-$process = Start-Process -FilePath $python -ArgumentList @("-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000") `
+$process = Start-Process -FilePath $python -ArgumentList @("-m", "app.main") `
     -WorkingDirectory (Join-Path $root "backend") -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $runtime "backend.out.log") `
     -RedirectStandardError (Join-Path $runtime "backend.err.log")

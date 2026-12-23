@@ -24,6 +24,14 @@ from app.db.schema_revision import wait_for_schema
 from app.frontend import serve_frontend
 
 
+def configure_logging() -> None:
+    logging.basicConfig(
+        level=settings.LOG_LEVEL,
+        stream=sys.stdout,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+
+
 async def recover_database(app: FastAPI) -> None:
     while not app.state.schema_status.ready:
         await asyncio.sleep(10)
@@ -34,14 +42,15 @@ async def recover_database(app: FastAPI) -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application-wide startup and shutdown resources."""
+    configure_logging()
     # ── Startup ──────────────────────────────────────────────────────────
     recovery = None
     try:
         _app.state.schema_status = await wait_for_schema()
         if _app.state.schema_status.skipped:
-            logger.warning("Schema revision check is disabled by SKIP_SCHEMA_REVISION_CHECK.")
+            logger.warning("Application started with schema check disabled by SKIP_SCHEMA_REVISION_CHECK.")
         elif _app.state.schema_status.ready:
-            logger.info("Database startup check completed.")
+            logger.info("Application started; database schema is ready.")
         else:
             logger.warning("Starting in degraded mode. %s", _app.state.schema_status.message)
             recovery = asyncio.create_task(recover_database(_app))
@@ -110,4 +119,16 @@ app.add_middleware(
 app.include_router(v1_router, prefix=settings.API_V1_PREFIX)
 app.add_api_route("/health", health_check, methods=["GET"], tags=["health"])
 serve_frontend(app, Path(__file__).resolve().parents[2] / "frontend" / "dist", settings.API_V1_PREFIX)
+
+
+def run_server(port: int = 8000) -> None:
+    """Run the single-PC server with a Psycopg-compatible event loop."""
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
+    asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)
+
+
+if __name__ == "__main__":
+    run_server()
 

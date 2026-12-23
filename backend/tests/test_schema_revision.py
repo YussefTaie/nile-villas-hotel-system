@@ -9,12 +9,53 @@ from app.core.config import settings
 from app.db import schema_revision
 from app.db.session import get_db
 from app.db.schema_revision import SchemaStatus
-from app.main import app, lifespan
+from app.main import app, configure_logging, lifespan, recover_database, run_server
 
 
 class Engine:
     async def dispose(self):
         pass
+
+
+def test_logging_uses_configured_level_and_stdout(monkeypatch):
+    import sys
+
+    options = {}
+    monkeypatch.setattr(settings, "LOG_LEVEL", "DEBUG")
+    monkeypatch.setattr(logging, "basicConfig", lambda **kwargs: options.update(kwargs))
+    configure_logging()
+    assert options["level"] == "DEBUG"
+    assert options["stream"] is sys.stdout
+
+
+def test_production_server_uses_selector_loop(monkeypatch):
+    import asyncio
+
+    options = {}
+
+    def run(coroutine, **kwargs):
+        options.update(kwargs)
+        coroutine.close()
+
+    monkeypatch.setattr(asyncio, "run", run)
+    run_server()
+    assert options["loop_factory"] is asyncio.SelectorEventLoop
+
+
+@pytest.mark.asyncio
+async def test_recovery_logs_when_database_becomes_ready(monkeypatch, caplog):
+    async def ready():
+        return SchemaStatus(("head",), ("head",))
+
+    async def no_delay(_seconds):
+        pass
+
+    monkeypatch.setattr("app.main.wait_for_schema", ready)
+    monkeypatch.setattr("app.main.asyncio.sleep", no_delay)
+    monkeypatch.setattr(app.state, "schema_status", SchemaStatus(("old",), ("head",)), raising=False)
+    with caplog.at_level(logging.INFO, logger="app.main"):
+        await recover_database(app)
+    assert caplog.text.count("Database is ready; API routes are available.") == 1
 
 
 @pytest.mark.asyncio
