@@ -32,8 +32,6 @@ class Settings(BaseSettings):
     SKIP_SCHEMA_REVISION_CHECK: bool = False
     DATABASE_STARTUP_ATTEMPTS: int = Field(default=10, ge=1, le=100)
     DATABASE_STARTUP_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
-    DATABASE_STARTUP_ATTEMPTS: int = 10
-    DATABASE_STARTUP_TIMEOUT_SECONDS: float = 30
 
     @field_validator("REPORTING_TIMEZONE")
     @classmethod
