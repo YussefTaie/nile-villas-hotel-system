@@ -17,6 +17,7 @@ from app.api.v1.invoices import router as invoices_router
 from app.api.v1.tips import router as tips_router
 from app.api.v1.exchange_rates import router as exchange_rates_router
 from app.db.session import get_db
+from app.core.config import settings
 
 router = APIRouter()
 router.include_router(catalog_router)
@@ -24,6 +25,11 @@ router.include_router(invoices_router)
 router.include_router(tips_router)
 router.include_router(exchange_rates_router)
 router.include_router(dashboard_router)
+
+
+@router.get("/settings/reporting", tags=["settings"])
+async def reporting_settings() -> dict[str, str]:
+    return {"timezone": settings.REPORTING_TIMEZONE}
 
 
 @router.get("/health", tags=["health"])

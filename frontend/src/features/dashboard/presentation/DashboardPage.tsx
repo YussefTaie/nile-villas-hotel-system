@@ -7,16 +7,10 @@ import { Icon } from '../../../shared/ui/Icon';
 import { PageContainer } from '../../../shared/ui/PageContainer';
 import { PageHeading } from '../../../shared/ui/PageHeading';
 import { decimalToMinor, formatMinor, formatUsd } from '../../invoices/domain/invoice';
-import { formatOperationalDateTime } from '../../../shared/date/reportingDate';
+import { getReportingTimezone, reportingDateKey } from '../../../shared/date/reportingDate';
 import type { CurrencyFinancialSummary, DashboardCurrency, TransactionSummary } from '../domain/dashboard';
 import { useDashboardSummary } from './hooks/useDashboardSummary';
 import './dashboard.css';
-
-function cairoToday(): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-  const value = (name: string) => parts.find((part) => part.type === name)?.value ?? '';
-  return `${value('year')}-${value('month')}-${value('day')}`;
-}
 
 function isDateOnly(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -41,7 +35,7 @@ function CurrencyBreakdown({ summary }: { summary: TransactionSummary }) {
 export function DashboardPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const today = useMemo(cairoToday, []);
+  const today = useMemo(() => reportingDateKey(new Date()), []);
   const startDate = params.get('start_date') ?? today;
   const endDate = params.get('end_date') ?? today;
   const startValid = isDateOnly(startDate);
@@ -55,14 +49,14 @@ export function DashboardPage() {
   };
   const periodLabel = (start: string, end: string) => start === end
     ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${start}T12:00:00Z`))
-    : `${formatOperationalDateTime(`${start}T12:00:00Z`).split(',')[0]} – ${formatOperationalDateTime(`${end}T12:00:00Z`).split(',')[0]}`;
+    : `${start} – ${end}`;
   const summary = data.summary;
   const noActivity = Boolean(summary && summary.invoiceSales.completedInvoiceCount === 0 && summary.paymentCollections.recordCount === 0 && summary.tips.recordCount === 0);
 
   return <PageContainer>
     <PageHeading title="Dashboard" description="Financial activity for the selected reporting period." />
     <Card className="dashboard__welcome">
-      <div className="dashboard__welcome-copy"><div className="dashboard__eyebrow"><span>Financial Summary</span><span aria-hidden="true">•</span><span>Base Currency USD</span></div><h2>Nile Villas Overview</h2><p>{summary ? `${periodLabel(summary.period.startDate, summary.period.endDate)} · ${summary.period.timezone}` : `Reporting dates use Africa/Cairo`}</p></div>
+      <div className="dashboard__welcome-copy"><div className="dashboard__eyebrow"><span>Financial Summary</span><span aria-hidden="true">•</span><span>Base Currency USD</span></div><h2>Nile Villas Overview</h2><p>{summary ? `${periodLabel(summary.period.startDate, summary.period.endDate)} · ${summary.period.timezone}` : `Reporting dates use ${getReportingTimezone()}`}</p></div>
       <div className="dashboard__period" aria-label="Reporting period">
         <label>From<input aria-label="Start date" type="date" value={startDate} max={endDate} onChange={(event) => updateDate('start_date', event.target.value)} /></label>
         <label>To<input aria-label="End date" type="date" value={endDate} min={startDate} onChange={(event) => updateDate('end_date', event.target.value)} /></label>

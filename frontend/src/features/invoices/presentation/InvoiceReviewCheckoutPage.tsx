@@ -7,7 +7,7 @@ import { Chip } from '../../../shared/ui/Chip';
 import { Icon } from '../../../shared/ui/Icon';
 import { PageContainer } from '../../../shared/ui/PageContainer';
 import { PageHeading } from '../../../shared/ui/PageHeading';
-import { formatOperationalDateTime } from '../../../shared/date/reportingDate';
+import { formatOperationalDateTime, getReportingTimezone } from '../../../shared/date/reportingDate';
 import { decimalToMinor, formatMinor, formatUsd } from '../domain/invoice';
 import type { CheckoutCurrency, PaymentDraft, PaymentMethod } from '../domain/invoice';
 import { useInvoiceCheckout } from './hooks/useInvoiceCheckout';
@@ -162,7 +162,7 @@ function RateOption({ currency, rateLabel, source, effectiveAt, selected, unavai
   const info = currencyInfo[currency];
   return <div className={`checkout-rate-option${selected ? ' checkout-rate-option--selected' : ''}${unavailable ? ' checkout-rate-option--disabled' : ''}`} aria-label={`${currency} ${unavailable ? 'unavailable' : selected ? 'selected' : 'available'}`}>
     <span className="checkout-rate-dot" aria-hidden="true">{selected ? '●' : unavailable ? '○' : '◯'}</span>
-    <div className="checkout-rate-option__copy"><strong>{currency} ({info.sign}) <small>{info.name}</small></strong><span>{unavailable ? 'No current rate configured' : `Rate: ${rateLabel} ${currency} per 1 USD · ${source}`}</span>{effectiveAt && <time dateTime={effectiveAt}>Effective {formatOperationalDateTime(effectiveAt)} Cairo</time>}</div>
+    <div className="checkout-rate-option__copy"><strong>{currency} ({info.sign}) <small>{info.name}</small></strong><span>{unavailable ? 'No current rate configured' : `Rate: ${rateLabel} ${currency} per 1 USD · ${source}`}</span>{effectiveAt && <time dateTime={effectiveAt}>Effective {formatOperationalDateTime(effectiveAt)} {getReportingTimezone()}</time>}</div>
     <strong className="checkout-rate-option__rate">{unavailable ? 'Unavailable' : rateLabel}</strong>
   </div>;
 }
@@ -186,6 +186,6 @@ function PaymentEntry({ entry, index, rate, equivalent, ratesLoading, eurAvailab
       <label className="checkout-control"><span>Amount applied ({entry.currency})</span><input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={entry.amountApplied} onChange={(event) => onChangeAmount(event.target.value)} aria-label={`Amount applied for payment ${index + 1}`} /></label>
     </div>
     <div className="checkout-payment-entry__conversion"><span>{currencyUnavailable ? 'Current exchange rate unavailable' : `Rate ${selectedRate ?? '—'} · ${selectedSource ?? '—'}`}</span><strong>USD equivalent: {equivalent === null ? '—' : formatMinor(equivalent)}</strong></div>
-    {rate?.effectiveFrom && <small className="checkout-payment-entry__effective">Rate effective {formatOperationalDateTime(rate.effectiveFrom)} Cairo</small>}
+    {rate?.effectiveFrom && <small className="checkout-payment-entry__effective">Rate effective {formatOperationalDateTime(rate.effectiveFrom)} {getReportingTimezone()}</small>}
   </div>;
 }

@@ -8,46 +8,21 @@ import { Icon } from '../../../shared/ui/Icon';
 import { PageContainer } from '../../../shared/ui/PageContainer';
 import { PageHeading } from '../../../shared/ui/PageHeading';
 import { LoadingState, ErrorState } from '../../../shared/ui/AsyncState';
+import { formatOperationalDateTime, getReportingTimezone, reportingDateTimeInput, reportingDateTimeToUtc } from '../../../shared/date/reportingDate';
 import type { Currency, ExchangeRate, ExchangeRateDraft, ExchangeRateSource } from '../domain/exchangeRate';
 import { useExchangeRates } from './hooks/useExchangeRates';
 import './exchangeRates.css';
 
-const cairoDateTime = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
-});
-const cairoInputDateTime = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
 const numberFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 6, maximumFractionDigits: 6 });
 const currencyNames: Record<Currency, string> = { EUR: 'Euro', EGP: 'Egyptian Pound' };
 
 function formatDate(value: string | null) {
-  return value ? `${cairoDateTime.format(new Date(value))} Cairo` : 'Present';
+  return value ? `${formatOperationalDateTime(value)} ${getReportingTimezone()}` : 'Present';
 }
 
 function displayRate(rate: string) {
   const value = Number(rate);
   return Number.isFinite(value) ? numberFormat.format(value) : rate;
-}
-
-function currentCairoDateTime() {
-  const parts = Object.fromEntries(cairoInputDateTime.formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-}
-
-function cairoDateTimeToUtc(value: string) {
-  const [date, time] = value.split('T');
-  const [year, month, day] = date.split('-').map(Number);
-  const [hour, minute] = time.split(':').map(Number);
-  const wallTime = Date.UTC(year, month - 1, day, hour, minute);
-  let instant = wallTime;
-  for (let iteration = 0; iteration < 2; iteration += 1) {
-    const parts = Object.fromEntries(cairoInputDateTime.formatToParts(new Date(instant)).map(({ type, value: part }) => [type, part]));
-    const cairoWallTime = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
-    instant = wallTime - (cairoWallTime - instant);
-  }
-  return new Date(instant);
 }
 
 function RateCard({ currency, rate }: { currency: Currency; rate?: ExchangeRate }) {
@@ -73,7 +48,7 @@ export function ExchangeRatesPage() {
   const [currency, setCurrency] = useState<Currency>('EUR');
   const [rateValue, setRateValue] = useState('');
   const [source, setSource] = useState<ExchangeRateSource>('MANUAL');
-  const [effectiveFrom, setEffectiveFrom] = useState(currentCairoDateTime);
+  const [effectiveFrom, setEffectiveFrom] = useState(() => reportingDateTimeInput(new Date()));
   const [formError, setFormError] = useState<string | null>(null);
 
   const currentByCurrency = new Map(rates.currentRates.map((rate) => [rate.currency, rate]));
@@ -84,7 +59,7 @@ export function ExchangeRatesPage() {
     rates.clearMessages();
     setFormError(null);
     setRateValue('');
-    setEffectiveFrom(currentCairoDateTime());
+    setEffectiveFrom(reportingDateTimeInput(new Date()));
     setDialogOpen(true);
   }
 
@@ -104,7 +79,7 @@ export function ExchangeRatesPage() {
       setFormError('Choose a valid effective date and time.');
       return;
     }
-    const effectiveTimestamp = cairoDateTimeToUtc(effectiveFrom).getTime();
+    const effectiveTimestamp = reportingDateTimeToUtc(effectiveFrom).getTime();
     if (effectiveTimestamp > Date.now()) {
       setFormError('The effective date and time cannot be in the future.');
       return;
@@ -117,7 +92,7 @@ export function ExchangeRatesPage() {
 
     const draft: ExchangeRateDraft = {
       currency, rateToUsd: rateValue.trim(), source,
-      effectiveFrom: cairoDateTimeToUtc(effectiveFrom).toISOString(),
+      effectiveFrom: reportingDateTimeToUtc(effectiveFrom).toISOString(),
     };
     if (previous && !window.confirm(`Add this ${currency} rate? The current rate will be preserved in history and marked as historical.`)) return;
     const created = await rates.createRate(draft);
@@ -205,7 +180,7 @@ export function ExchangeRatesPage() {
           <SelectField label="Source" value={source} onChange={(event) => setSource(event.target.value as ExchangeRateSource)}>
             <option value="MANUAL">MANUAL</option><option value="CENTRAL_BANK">CENTRAL_BANK</option>
           </SelectField>
-          <InputField label="Effective date and time (Cairo)" type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} required />
+          <InputField label={`Effective date and time (${getReportingTimezone()})`} type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} required />
           {formError && <div className="exchange-message exchange-message--error" role="alert">{formError}</div>}
           <div className="exchange-form__actions">
             <Button disabled={rates.submitting} onClick={() => setDialogOpen(false)}>Cancel</Button>

@@ -1,18 +1,57 @@
-/** Builds an inclusive timestamp for a calendar day in the hotel's operational timezone. */
-export function reportingDateBoundary(day: string, end: boolean, timeZone = 'Africa/Cairo'): string | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
-  const clock = end ? '23:59:59.999' : '00:00:00.000';
-  const outputClock = end ? '23:59:59.999999' : clock;
-  const localGuess = new Date(`${day}T${clock}Z`);
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(localGuess);
-  const value = (name: string) => Number(parts.find((part) => part.type === name)?.value ?? 0);
-  const represented = Date.UTC(value('year'), value('month') - 1, value('day'), value('hour'), value('minute'), value('second'));
-  const offsetMinutes = Math.round((represented - localGuess.getTime()) / 60000);
-  const sign = offsetMinutes >= 0 ? '+' : '-';
-  const absolute = Math.abs(offsetMinutes);
-  return `${day}T${outputClock}${sign}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}`;
+let reportingTimezone: string | undefined;
+
+export function setReportingTimezone(timeZone: string): void {
+  new Intl.DateTimeFormat('en-GB', { timeZone }).format();
+  reportingTimezone = timeZone;
 }
 
-export function formatOperationalDateTime(value: string | null | undefined, timeZone = 'Africa/Cairo'): string {
+export function getReportingTimezone(): string {
+  if (!reportingTimezone) throw new Error('Reporting timezone has not loaded.');
+  return reportingTimezone;
+}
+
+function localParts(value: Date, timeZone: string) {
+  return Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(value).map(({ type, value: part }) => [type, part]));
+}
+
+export function reportingDateKey(value: Date, timeZone = getReportingTimezone()): string {
+  const parts = localParts(value, timeZone);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function reportingDateTimeInput(value: Date, timeZone = getReportingTimezone()): string {
+  const parts = localParts(value, timeZone);
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+export function reportingDateTimeToUtc(value: string, timeZone = getReportingTimezone()): Date {
+  const wall = new Date(`${value}:00Z`).getTime();
+  let instant = wall;
+  for (let iteration = 0; iteration < 4; iteration += 1) {
+    const local = reportingDateTimeInput(new Date(instant), timeZone);
+    const represented = new Date(`${local}:00Z`).getTime();
+    const next = instant + wall - represented;
+    if (next === instant) break;
+    instant = next;
+  }
+  return new Date(instant);
+}
+
+/** Inclusive UTC bounds for a day in the configured reporting timezone. */
+export function reportingDateBoundary(day: string, end: boolean, timeZone = getReportingTimezone()): string | undefined {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  const date = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) return undefined;
+  if (end) date.setUTCDate(date.getUTCDate() + 1);
+  const localDay = date.toISOString().slice(0, 10);
+  const boundary = reportingDateTimeToUtc(`${localDay}T00:00`, timeZone);
+  if (!end) return boundary.toISOString();
+  return new Date(boundary.getTime() - 1).toISOString().replace('.999Z', '.999999Z');
+}
+
+export function formatOperationalDateTime(value: string | null | undefined, timeZone = getReportingTimezone()): string {
   return value ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value)) : '—';
 }
