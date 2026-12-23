@@ -113,6 +113,10 @@ the recorded backend process tree. This setup is intended for the local PC.
 
 ## PostgreSQL backup and restore
 
+The start script retains the most recent 10 successful dumps in
+`backend/backups/`. Set `BACKUP_RETENTION_COUNT` in `backend/.env` to change
+the count. Failed backups are removed and are never included in retention.
+
 Run these commands in PowerShell from the repository root. Keep backups in a
 separate protected location and retain copies off the PC. Enter the database
 password when prompted. The example saves a custom-format archive locally.
