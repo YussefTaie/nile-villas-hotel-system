@@ -15,6 +15,19 @@ if (Test-Path -LiteralPath $pidFile) {
         throw "Nile Villas is already running."
     }
 }
+Write-Output "Creating PostgreSQL backup..."
+Push-Location (Join-Path $root "backend")
+try {
+    $backup = & $python -m app.db.backup
+    if ($LASTEXITCODE -ne 0) { throw "Backup failed. Backend was not started." }
+    Write-Output "Backup saved to $backup"
+    Write-Output "Applying Alembic migrations..."
+    & $python -m alembic upgrade head
+    if ($LASTEXITCODE -ne 0) { throw "Migration failed. Backup: $backup" }
+} finally {
+    Pop-Location
+}
+Write-Output "Starting backend..."
 $process = Start-Process -FilePath $python -ArgumentList @("-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000") `
     -WorkingDirectory (Join-Path $root "backend") -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $runtime "backend.out.log") `

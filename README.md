@@ -85,12 +85,10 @@ each development server.
 
 ## Run on one Windows PC
 
-Stop development servers first. From the repository root, migrate and build.
+Stop development servers first. From the repository root, build and start.
 
 ```powershell
-Set-Location backend
-./.venv/Scripts/python.exe -m alembic upgrade head
-Set-Location ../frontend
+Set-Location frontend
 npm.cmd ci
 npm.cmd run build
 Set-Location ..
@@ -98,15 +96,17 @@ Set-Location ..
 ```
 
 Open http://127.0.0.1:8000 in the browser on that PC. FastAPI serves the built
-frontend and API together. The start script runs the backend in the background
-and writes logs under `.runtime`. PostgreSQL must be running. Stop the app with
+frontend and API together. The start script creates a timestamped PostgreSQL
+dump, applies migrations, and starts the backend in the background. If backup
+or migration fails it stops before launching the backend. Logs are under
+`.runtime`. PostgreSQL and `pg_dump` must be available. Stop the app with
 
 ```powershell
 ./scripts/stop.ps1
 ```
 
-After updating code, stop the app, back up the database, run migrations and
-rebuild the frontend as above, then start it again. The stop script terminates
+After updating code, stop the app, rebuild the frontend as above, then start it
+again. The start script handles backup and migration. The stop script terminates
 the recorded backend process tree. This setup is intended for the local PC.
 
 ## PostgreSQL backup and restore
