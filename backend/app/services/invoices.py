@@ -85,6 +85,19 @@ class InvoiceService:
             raise InvoiceNotFound
         return invoice
 
+    async def cancel(self, invoice_id: int) -> Invoice:
+        async with self.session.begin():
+            invoice = await self.repository.get_invoice(invoice_id, for_update=True)
+            if invoice is None:
+                raise InvoiceNotFound
+            if invoice.status != "OPEN":
+                raise InvoiceConflict("Only OPEN invoices can be cancelled")
+            invoice.status = "CANCELLED"
+            invoice.cancelled_at = datetime.now(timezone.utc)
+            await self.session.flush()
+            await self.session.refresh(invoice, attribute_names=["updated_at"])
+            return invoice
+
     async def _lock_open_invoice(self, invoice_id: int) -> Invoice:
         invoice = await self.repository.get_invoice(invoice_id, for_update=True)
         if invoice is None:

@@ -9,6 +9,7 @@ import { PageHeading } from '../../../shared/ui/PageHeading';
 import { formatOperationalDateTime } from '../../../shared/date/reportingDate';
 import { decimalToMinor, formatMinor, formatUsd } from '../domain/invoice';
 import { useInvoiceDetails } from './hooks/useInvoiceDetails';
+import { InvoiceLifecycleActions } from './InvoiceLifecycleActions';
 import { InvoicePrintDocument, type PrintMode } from './InvoicePrintDocument';
 import './invoiceDetails.css';
 
@@ -46,7 +47,7 @@ export function InvoiceDetailsPage() {
   const mode: PrintMode = invoice.status === 'PAID' ? 'receipt' : 'bill';
 
   return <PageContainer>
-    <PageHeading title="Invoice Details" description={invoice.invoiceNumber} actions={<><Button onClick={() => navigate(returnTo)}>Back to History</Button>{invoice.status === 'OPEN' && <Button variant="secondary" onClick={() => window.print()}>Print unpaid bill</Button>}{invoice.status === 'PAID' && <Button variant="primary" disabled={details.paymentsError !== null || details.payments.length === 0} onClick={() => window.print()}>Print final receipt</Button>}</>} />
+    <PageHeading title="Invoice Details" description={invoice.invoiceNumber} actions={<><Button onClick={() => navigate(returnTo)}>Back to History</Button>{invoice.status === 'OPEN' && <InvoiceLifecycleActions invoiceId={invoice.id} onCancelled={details.reload} />}{invoice.status === 'OPEN' && <Button variant="secondary" onClick={() => window.print()}>Print unpaid bill</Button>}{invoice.status === 'PAID' && <Button variant="primary" disabled={details.paymentsError !== null || details.payments.length === 0} onClick={() => window.print()}>Print final receipt</Button>}</>} />
     {printMode && !canPrintMode && <Card className="invoice-details__notice"><p role="alert">{printMode === 'bill' && invoice.status !== 'OPEN' ? 'An unpaid bill can only be printed for an OPEN invoice.' : printMode === 'receipt' && invoice.status !== 'PAID' ? 'A final receipt can only be printed for a PAID invoice.' : details.paymentsError ?? 'Payment details are required for a final receipt.'}</p></Card>}
     <div className="invoice-details__layout">
       <div className="invoice-details__main">

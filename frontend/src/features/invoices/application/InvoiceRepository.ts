@@ -4,6 +4,7 @@ export interface InvoiceRepository {
   create(idempotencyKey: string): Promise<{ id: number; invoiceNumber: string }>;
   listInvoices(query: InvoiceListQuery): Promise<InvoicePage>;
   get(invoiceId: number): Promise<InvoiceDetail>;
+  cancel(invoiceId: number): Promise<void>;
   listPayments(invoiceId: number): Promise<InvoicePayment[]>;
   listTips(invoiceId: number): Promise<InvoiceTip[]>;
   checkout(invoiceId: number, payments: CheckoutPaymentInput[]): Promise<InvoiceDetail['status']>;

@@ -59,6 +59,7 @@ export const invoiceApi: InvoiceRepository = {
     return { ...page, items: page.items.map(mapInvoice) } satisfies InvoicePage;
   },
   async get(invoiceId) { return mapDetail(await request<DetailResponse>(`/invoices/${invoiceId}`)); },
+  async cancel(invoiceId) { await request<InvoiceResponse>(`/invoices/${invoiceId}/cancel`, { method: 'POST' }); },
   async listPayments(invoiceId) {
     const payments = await request<PaymentResponse[]>(`/invoices/${invoiceId}/payments`);
     return payments.map((payment) => ({

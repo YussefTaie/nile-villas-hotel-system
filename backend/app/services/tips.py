@@ -53,18 +53,18 @@ class TipService:
         if calculated <= 0 or calculated != payload.amount_usd_equivalent:
             raise TipValidationError("amount_usd_equivalent must equal the rounded currency conversion")
 
-        if payload.currency != "USD":
-            current = await self.rates.get_current(payload.currency, for_update=True)
-            if not rate_matches_current(current, payload.exchange_rate, payload.rate_source):
-                raise TipValidationError(
-                    f"{payload.currency} exchange rate changed; refresh rates and retry tip"
-                )
         if payload.invoice_id is not None:
             invoice = await self.repository.get_invoice(payload.invoice_id, for_update=True)
             if invoice is None:
                 raise TipInvoiceNotFound
             if invoice.status != "PAID":
                 raise TipInvoiceNotPaid
+        if payload.currency != "USD":
+            current = await self.rates.get_current(payload.currency, for_update=True)
+            if not rate_matches_current(current, payload.exchange_rate, payload.rate_source):
+                raise TipValidationError(
+                    f"{payload.currency} exchange rate changed; refresh rates and retry tip"
+                )
         tip = Tip(
             idempotency_key=idempotency_key,
             invoice_id=payload.invoice_id,

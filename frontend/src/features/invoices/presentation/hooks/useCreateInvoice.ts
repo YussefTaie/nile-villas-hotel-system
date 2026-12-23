@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../../../shared/api/ApiError';
 import { createInvoiceService } from '../../application/invoiceService';
 import { invoiceApi } from '../../infrastructure/invoiceApi';
@@ -19,7 +19,7 @@ function errorMessage(error: unknown): string {
   return 'The invoice could not be updated. Please try again.';
 }
 
-export function useCreateInvoice() {
+export function useCreateInvoice(resumeId: number | null = null) {
   const invoiceId = useRef<number | null>(null);
   const creationKey = useRef<string | null>(null);
   const operationLock = useRef(false);
@@ -27,8 +27,30 @@ export function useCreateInvoice() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadedId, setLoadedId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(resumeId !== null);
+
+  useEffect(() => {
+    let current = true;
+    invoiceId.current = resumeId;
+    setInvoice(null);
+    setLoadedId(null);
+    setError(null);
+    if (resumeId === null) { setLoading(false); return; }
+    setLoading(true);
+    service.get(resumeId).then((value) => {
+      if (!current) return;
+      if (value.status !== 'OPEN') { setError('Only OPEN invoices can be edited.'); return; }
+      setInvoice(value);
+      setLoadedId(resumeId);
+    }).catch((error: unknown) => {
+      if (current) setError(errorMessage(error));
+    }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [resumeId]);
 
   async function run(operation: (id: number) => Promise<InvoiceDetail>, success: string) {
+    if (resumeId !== null && loadedId !== resumeId) return false;
     if (operationLock.current) return false;
     operationLock.current = true;
     setPending(true);
@@ -60,7 +82,7 @@ export function useCreateInvoice() {
   }
 
   return {
-    invoice, pending, error, notice,
+    invoice, pending: pending || loading || (resumeId !== null && loadedId !== resumeId), error, notice,
     addProduct: (productId: number) => run((id) => {
       const current = invoice?.items.find((item) => item.productId === productId);
       return current

@@ -98,6 +98,14 @@ async def get_invoice(
     return await _run(service.get_invoice(invoice_id))
 
 
+@router.post("/invoices/{invoice_id}/cancel", response_model=InvoiceRead, tags=["invoices"])
+async def cancel_invoice(
+    invoice_id: InvoiceId,
+    service: InvoiceService = Depends(get_invoice_service),
+) -> InvoiceRead:
+    return await _run(service.cancel(invoice_id))
+
+
 @router.post(
     "/invoices/{invoice_id}/checkout",
     response_model=InvoiceRead,

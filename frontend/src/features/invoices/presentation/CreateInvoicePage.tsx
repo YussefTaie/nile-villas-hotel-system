@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '../../../shared/ui/AsyncState';
 import { Button } from '../../../shared/ui/Button';
 import { Card } from '../../../shared/ui/Card';
@@ -16,7 +16,10 @@ import './createInvoice.css';
 
 export function CreateInvoicePage() {
   const catalog = useCatalog();
-  const ticket = useCreateInvoice();
+  const [params] = useSearchParams();
+  const rawId = params.get('invoiceId');
+  const resumeId = rawId && /^[1-9]\d*$/.test(rawId) && Number.isSafeInteger(Number(rawId)) ? Number(rawId) : null;
+  const ticket = useCreateInvoice(resumeId);
   const navigate = useNavigate();
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
@@ -36,6 +39,7 @@ export function CreateInvoicePage() {
   const categoryNames = useMemo(() => new Map(activeCategories.map((category) => [category.id, category.name])), [activeCategories]);
   const items = ticket.invoice?.items ?? [];
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  if (rawId !== null && resumeId === null) return <PageContainer><ErrorState message="A valid invoice ID is required." /></PageContainer>;
 
   function addProduct(product: Product) {
     void ticket.addProduct(product.id);
