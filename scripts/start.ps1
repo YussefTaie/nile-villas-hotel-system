@@ -15,7 +15,7 @@ if (Test-Path -LiteralPath $pidFile) {
         throw "Nile Villas is already running."
     }
 }
-Write-Output "Creating PostgreSQL backup..."
+Write-Output "Checking pg_dump compatibility and creating PostgreSQL backup..."
 Push-Location (Join-Path $root "backend")
 try {
     $backup = & $python -m app.db.backup
