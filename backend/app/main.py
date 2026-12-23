@@ -38,7 +38,9 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     recovery = None
     try:
         _app.state.schema_status = await wait_for_schema()
-        if _app.state.schema_status.ready:
+        if _app.state.schema_status.skipped:
+            logger.warning("Schema revision check is disabled by SKIP_SCHEMA_REVISION_CHECK.")
+        elif _app.state.schema_status.ready:
             logger.info("Database startup check completed.")
         else:
             logger.warning("Starting in degraded mode. %s", _app.state.schema_status.message)

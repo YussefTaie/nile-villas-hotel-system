@@ -57,6 +57,30 @@ async def test_startup_retries_connection_and_bounds_attempts(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_skipped_schema_check_warns_and_is_visible_in_health(client, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "SKIP_SCHEMA_REVISION_CHECK", True)
+    monkeypatch.setattr("app.main.engine", Engine())
+    monkeypatch.setattr(app.state, "schema_status", None, raising=False)
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: None)
+    with caplog.at_level(logging.WARNING, logger="app.main"):
+        async with lifespan(app):
+            assert app.state.schema_status.skipped
+    assert "SKIP_SCHEMA_REVISION_CHECK" in caplog.text
+
+    class Session:
+        async def execute(self, _statement):
+            pass
+
+        async def run_sync(self, _function):
+            return ("old",)
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, Session)
+    response = await client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["schema_check_skipped"] is True
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("error,status,detail", [
     (SQLAlchemyError("database details"), 500, "A database error occurred."),
     (ProgrammingError(None, None, errors.UndefinedColumn("missing")), 500,

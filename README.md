@@ -53,7 +53,9 @@ The app periodically retries and resumes API service when the database is ready.
 `alembic upgrade head` from the backend directory after updating code.
 `SKIP_SCHEMA_REVISION_CHECK=True` bypasses the startup check when explicitly
 needed. The health endpoint still reports the database revision and returns 503
-when it differs from head. Check `/health` or `/api/v1/health`.
+when it differs from head. The response includes `schema_check_skipped` and
+startup logs a warning when the check is disabled. Check `/health` or
+`/api/v1/health`.
 
 ```powershell
 Set-Location backend

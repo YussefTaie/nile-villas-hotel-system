@@ -38,10 +38,12 @@ async def health_check(request: Request, db: AsyncSession = Depends(get_db)) -> 
     """Check PostgreSQL and report its migration revision."""
     state = getattr(request.app.state, "schema_status", None)
     expected = migration_heads()
+    skipped = settings.SKIP_SCHEMA_REVISION_CHECK
     if state is not None and not state.ready:
         return JSONResponse(status_code=503, content={
             "status": "unhealthy", "schema_revision": state.actual_label,
             "expected_revision": revision_label(state.expected), "timezone": settings.REPORTING_TIMEZONE,
+            "schema_check_skipped": skipped,
         })
     try:
         await db.execute(text("SELECT 1"))
@@ -55,6 +57,7 @@ async def health_check(request: Request, db: AsyncSession = Depends(get_db)) -> 
             "status": "healthy" if healthy else "unhealthy",
             "schema_revision": revision_label(revisions) if revisions is not None else None,
             "expected_revision": revision_label(expected), "timezone": settings.REPORTING_TIMEZONE,
+            "schema_check_skipped": skipped,
         },
     )
 

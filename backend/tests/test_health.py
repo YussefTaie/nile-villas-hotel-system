@@ -42,7 +42,8 @@ async def test_health_check_database_available(
     response = await client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json() == {"status": "healthy", "schema_revision": migration_heads()[0],
-                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE}
+                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE,
+                               "schema_check_skipped": settings.SKIP_SCHEMA_REVISION_CHECK}
     assert session.execute_calls == 1
     assert (await client.get("/health")).json() == response.json()
 
@@ -62,7 +63,8 @@ async def test_health_check_database_unavailable(
     response = await client.get("/api/v1/health")
     assert response.status_code == 503
     assert response.json() == {"status": "unhealthy", "schema_revision": None,
-                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE}
+                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE,
+                               "schema_check_skipped": settings.SKIP_SCHEMA_REVISION_CHECK}
     assert "private connection details" not in response.text
     assert session.execute_calls == 1
 
@@ -83,7 +85,8 @@ async def test_health_reports_outdated_schema(client, monkeypatch):
     response = await client.get("/health")
     assert response.status_code == 503
     assert response.json() == {"status": "unhealthy", "schema_revision": "old",
-                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE}
+                               "expected_revision": migration_heads()[0], "timezone": settings.REPORTING_TIMEZONE,
+                               "schema_check_skipped": settings.SKIP_SCHEMA_REVISION_CHECK}
 
 
 @pytest.mark.asyncio
