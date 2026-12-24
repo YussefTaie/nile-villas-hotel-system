@@ -47,6 +47,13 @@ class Settings(BaseSettings):
         return value
 
     # ── Database ─────────────────────────────────────────────────────────
+    RATE_PRIMARY_URL: str = "https://api.frankfurter.dev/v2/providers/cbe/rates"
+    RATE_FALLBACK_URL: str = "https://open.er-api.com/v6/latest/USD"
+    RATE_TIMEOUT_SECONDS: float = Field(default=6, ge=5, le=8)
+    RATE_SCHEDULE_ENABLED: bool = True
+    RATE_FETCH_HOUR: int = Field(default=14, ge=0, le=22)
+    RATE_RETRY_HOUR: int = Field(default=16, ge=1, le=23)
+
     DATABASE_URL: str  # e.g. postgresql+psycopg://user:pass@host:5432/db
     ECHO_SQL: bool = False
 
