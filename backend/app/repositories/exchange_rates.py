@@ -15,7 +15,7 @@ class ExchangeRateRepository:
             ExchangeRate.currency == currency, ExchangeRate.is_current.is_(True)
         )
         if for_update:
-            statement = statement.with_for_update(of=ExchangeRate)
+            statement = statement.with_for_update(of=ExchangeRate).execution_options(populate_existing=True)
         return await self.session.scalar(statement)
 
     async def list_rates(

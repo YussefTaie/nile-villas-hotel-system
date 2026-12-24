@@ -169,3 +169,35 @@ Creation request keys and retry behavior are described in
 script in `backend/scripts` is only for the specific missing-table situation
 described in its header. Inspect and back up the database before using it.
 Normal installations use Alembic.
+
+## Automatic USD to EGP exchange rates
+
+The application fetches EGP per USD from the
+[Frankfurter CBE provider route](https://api.frankfurter.dev/v2/providers/cbe/rates?base=USD&quotes=EGP).
+CBE publishes its buy and sell rates in a website table. The mirrored rate is
+their midpoint. The [blended Frankfurter route](https://api.frankfurter.dev/v2/rates?base=USD&quotes=EGP)
+averages multiple central banks and is unsuitable for this billing rate.
+
+If CBE is unavailable, the app uses the EGP rate and publication timestamp
+from ExchangeRate-API Open Access. Its required attribution is
+[Rates By Exchange Rate API](https://www.exchangerate-api.com).
+This fallback is a reference rate from a different provider.
+
+The app attempts an update at 14:00 Africa/Cairo on Sunday through Thursday.
+It retries at 16:00 if the stored publication date has not advanced to today.
+On startup it catches up if the stored date is from an earlier banking day.
+Friday and Saturday do not count toward rate age. Rates older than four
+banking days are marked stale. The app records fetch attempts across restarts.
+
+Configure RATE_PRIMARY_URL, RATE_FALLBACK_URL, RATE_TIMEOUT_SECONDS,
+RATE_SCHEDULE_ENABLED, RATE_FETCH_HOUR and RATE_RETRY_HOUR in backend/.env.
+Set RATE_SCHEDULE_ENABLED=false to disable automatic updates. Manual rates
+are pinned by default. Explicitly resume automatic updates in Settings to
+release a pin. Invoice overrides require a reason and are recorded with the
+invoice.
+
+Without internet, the app retains the last stored rate and displays the
+failure. Checkout reads stored rates and remains available, including USD
+payments when no foreign rate has been configured. Large changes exceeding
+10% require independent provider confirmation. Rates retain up to six decimal
+places and converted amounts round to two decimals.
