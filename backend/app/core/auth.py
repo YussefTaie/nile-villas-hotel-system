@@ -10,7 +10,11 @@ import hashlib
 import hmac
 import json
 import math
+import os
+from pathlib import Path
 import secrets
+import tempfile
+import threading
 import time
 
 from fastapi import HTTPException, Request, Response, status
@@ -29,6 +33,62 @@ LOGIN_LOCKOUT_SECONDS = 60.0
 
 _SESSION_DOMAIN = b"nile-villas-session-v1."
 _MAX_TRACKED_SOURCES = 1024
+_DEFAULT_AUTH_STATE_PATH = Path(__file__).resolve().parents[3] / ".runtime" / "auth_state.json"
+
+
+def default_auth_state_path() -> Path:
+    configured = settings.AUTH_STATE_PATH.strip()
+    return Path(configured) if configured else _DEFAULT_AUTH_STATE_PATH
+
+
+class AuthStateStore:
+    """Atomically persists revoked session IDs and login rate-limit state to disk."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path if path is not None else default_auth_state_path()
+        self._lock = threading.Lock()
+
+    def load(self) -> dict:
+        with self._lock:
+            return self._read_unlocked()
+
+    def update(self, mutator: Callable[[dict], None]) -> None:
+        with self._lock:
+            data = self._read_unlocked()
+            mutator(data)
+            self._write_unlocked(data)
+
+    def clear(self) -> None:
+        with self._lock:
+            try:
+                if self.path.exists():
+                    self.path.unlink()
+            except OSError:
+                pass
+
+    def _read_unlocked(self) -> dict:
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write_unlocked(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".auth_state.", suffix=".tmp", dir=str(self.path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle, separators=(",", ":"), sort_keys=True)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, self.path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
 
 
 def hash_password(password: str, *, salt: bytes | None = None) -> tuple[bytes, bytes]:
@@ -98,16 +158,38 @@ class OperatorCredentials:
 
 
 class SessionManager:
-    """Signs session cookies with HMAC-SHA256 and tracks logged-out session IDs."""
+    """Signs session cookies with HMAC-SHA256 and durably tracks logged-out session IDs."""
 
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.time,
+        state_store: AuthStateStore | None = None,
+    ) -> None:
         self._clock = clock
-        self._revoked: dict[str, int] = {}
+        self._state_store = state_store
+
+    def _load_revoked(self, now: int) -> dict[str, int]:
+        if self._state_store is None:
+            return getattr(self, "_memory_revoked", {})
+        raw = self._state_store.load().get("revoked", {})
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            sid: exp
+            for sid, exp in raw.items()
+            if isinstance(sid, str) and isinstance(exp, int) and not isinstance(exp, bool) and exp > now
+        }
 
     def _prune_revoked(self, now: int) -> None:
-        expired = [sid for sid, exp in self._revoked.items() if exp <= now]
+        if self._state_store is not None:
+            return
+        revoked = getattr(self, "_memory_revoked", None)
+        if revoked is None:
+            self._memory_revoked: dict[str, int] = {}
+            return
+        expired = [sid for sid, exp in revoked.items() if exp <= now]
         for sid in expired:
-            del self._revoked[sid]
+            del revoked[sid]
 
     def _sign(self, payload_b64: str, secret_key: str) -> bytes:
         return hmac.new(
@@ -168,36 +250,102 @@ class SessionManager:
         if not hmac.compare_digest(username.encode("utf-8"), expected_username.encode("utf-8")):
             return None
         self._prune_revoked(now)
-        if session_id in self._revoked:
+        if session_id in self._load_revoked(now):
             return None
         return SessionInfo(username=username, session_id=session_id, expires_at=expires_at)
 
     def revoke(self, session: SessionInfo) -> None:
         now = int(self._clock())
+        if self._state_store is not None:
+            def mutate(state: dict) -> None:
+                existing = state.get("revoked", {})
+                cleaned = {
+                    sid: exp
+                    for sid, exp in (existing.items() if isinstance(existing, dict) else ())
+                    if isinstance(sid, str) and isinstance(exp, int) and not isinstance(exp, bool) and exp > now
+                }
+                if session.expires_at > now:
+                    cleaned[session.session_id] = session.expires_at
+                state["revoked"] = cleaned
+
+            self._state_store.update(mutate)
+            return
         self._prune_revoked(now)
         if session.expires_at > now:
-            self._revoked[session.session_id] = session.expires_at
+            self._memory_revoked[session.session_id] = session.expires_at
 
     def reset(self) -> None:
-        self._revoked.clear()
+        if self._state_store is not None:
+            def mutate(state: dict) -> None:
+                state["revoked"] = {}
+
+            self._state_store.update(mutate)
+            return
+        getattr(self, "_memory_revoked", {}).clear()
 
 
 class LoginRateLimiter:
-    """Tracks failed login attempts per source address with a temporary lockout."""
+    """Tracks failed login attempts per source address with a durable temporary lockout."""
 
     def __init__(
         self,
         max_failures: int = LOGIN_MAX_FAILURES,
         window_seconds: float = LOGIN_FAILURE_WINDOW_SECONDS,
         lockout_seconds: float = LOGIN_LOCKOUT_SECONDS,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.time,
+        state_store: AuthStateStore | None = None,
     ) -> None:
         self.max_failures = max_failures
         self.window_seconds = window_seconds
         self.lockout_seconds = lockout_seconds
         self._clock = clock
+        self._state_store = state_store
         self._failures: dict[str, deque[float]] = {}
         self._lockouts: dict[str, float] = {}
+        if self._state_store is not None:
+            self._load_state(self._state_store.load(), self._clock())
+
+    def _load_state(self, state: dict, now: float) -> None:
+        raw = state.get("rate_limit", {})
+        if not isinstance(raw, dict):
+            self._failures = {}
+            self._lockouts = {}
+            return
+        cutoff = now - self.window_seconds
+        raw_failures = raw.get("failures", {})
+        failures: dict[str, deque[float]] = {}
+        if isinstance(raw_failures, dict):
+            for src, stamps in raw_failures.items():
+                if isinstance(src, str) and isinstance(stamps, list):
+                    valid = [float(t) for t in stamps if isinstance(t, (int, float)) and not isinstance(t, bool) and t > cutoff]
+                    if valid:
+                        failures[src] = deque(valid)
+        raw_lockouts = raw.get("lockouts", {})
+        lockouts: dict[str, float] = {}
+        if isinstance(raw_lockouts, dict):
+            for src, until in raw_lockouts.items():
+                if isinstance(src, str) and isinstance(until, (int, float)) and not isinstance(until, bool) and until > now:
+                    lockouts[src] = float(until)
+        self._failures = failures
+        self._lockouts = lockouts
+
+    def _sync_from_store(self, now: float) -> None:
+        if self._state_store is not None:
+            self._load_state(self._state_store.load(), now)
+
+    def _persist(self, now: float) -> None:
+        if self._state_store is None:
+            return
+        self._prune_all(now)
+        snapshot = {
+            "failures": {src: list(attempts) for src, attempts in self._failures.items()},
+            "lockouts": dict(self._lockouts),
+        }
+
+        def mutate(state: dict) -> None:
+            state["rate_limit"] = snapshot
+
+        self._state_store.update(mutate)
 
     def _prune_source(self, source: str, now: float) -> None:
         cutoff = now - self.window_seconds
@@ -217,40 +365,54 @@ class LoginRateLimiter:
 
     def retry_after(self, source: str) -> int:
         now = self._clock()
+        self._sync_from_store(now)
         until = self._lockouts.get(source)
         if until is None:
             return 0
         remaining = until - now
         if remaining <= 0:
             del self._lockouts[source]
+            self._persist(now)
             return 0
         return max(1, math.ceil(remaining))
 
     def record_failure(self, source: str) -> int:
         now = self._clock()
+        self._sync_from_store(now)
         if len(self._failures) + len(self._lockouts) > _MAX_TRACKED_SOURCES:
             self._prune_all(now)
         self._prune_source(source, now)
         attempts = self._failures.setdefault(source, deque())
         attempts.append(now)
+        lockout = 0
         if len(attempts) >= self.max_failures:
             self._lockouts[source] = now + self.lockout_seconds
             del self._failures[source]
-            return max(1, math.ceil(self.lockout_seconds))
-        return 0
+            lockout = max(1, math.ceil(self.lockout_seconds))
+        self._persist(now)
+        return lockout
 
     def record_success(self, source: str) -> None:
+        now = self._clock()
+        self._sync_from_store(now)
         self._failures.pop(source, None)
         self._lockouts.pop(source, None)
+        self._persist(now)
 
     def reset(self) -> None:
         self._failures.clear()
         self._lockouts.clear()
+        if self._state_store is not None:
+            def mutate(state: dict) -> None:
+                state["rate_limit"] = {}
+
+            self._state_store.update(mutate)
 
 
+auth_state_store = AuthStateStore()
 operator_credentials = OperatorCredentials(settings.OPERATOR_PASSWORD)
-session_manager = SessionManager()
-login_rate_limiter = LoginRateLimiter()
+session_manager = SessionManager(state_store=auth_state_store)
+login_rate_limiter = LoginRateLimiter(state_store=auth_state_store)
 
 
 def is_https_request(request: Request) -> bool:

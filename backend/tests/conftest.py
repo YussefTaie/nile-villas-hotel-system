@@ -2,9 +2,11 @@
 
 import asyncio
 from collections.abc import AsyncGenerator
+import atexit
 import os
 import sys
 import subprocess
+import tempfile
 from pathlib import Path
 
 if sys.platform == "win32":
@@ -13,6 +15,9 @@ if sys.platform == "win32":
 # Ensure app.main can be imported in test environments whose local .env omits OPERATOR_PASSWORD.
 os.environ.setdefault("OPERATOR_PASSWORD", "test-suite-operator-password-123")
 os.environ.setdefault("SECRET_KEY", "unit-test-only-random-secret-key-0123456789abcdef")
+_test_auth_state_dir = tempfile.TemporaryDirectory(prefix="nile-villas-auth-test-")
+atexit.register(_test_auth_state_dir.cleanup)
+os.environ.setdefault("AUTH_STATE_PATH", str(Path(_test_auth_state_dir.name) / "auth_state.json"))
 
 import pytest
 from httpx import ASGITransport, AsyncClient

@@ -52,6 +52,9 @@ value. Generate one with:
 backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
+Logged-out session revocations and login rate-limit counters persist across
+restarts in `.runtime/auth_state.json` (override with `AUTH_STATE_PATH`).
+
 The timezone must be an IANA name. Restart the backend and reload the browser
 after changing it. Environment variables override the file. The frontend uses
 `/api/v1` by default. For development, `frontend/.env` can override

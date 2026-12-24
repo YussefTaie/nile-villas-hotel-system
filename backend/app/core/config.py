@@ -83,6 +83,7 @@ class Settings(BaseSettings):
     ALLOW_NO_AUTH: bool = False
     SESSION_COOKIE_NAME: str = "nile_villas_session"
     SESSION_TTL_SECONDS: int = Field(default=12 * 60 * 60, ge=60, le=7 * 24 * 60 * 60)
+    AUTH_STATE_PATH: str = ""
 
     @field_validator("SECRET_KEY")
     @classmethod

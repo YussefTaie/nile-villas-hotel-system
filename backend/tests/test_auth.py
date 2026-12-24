@@ -11,6 +11,7 @@ from pydantic import ValidationError
 import pytest
 
 from app.core.auth import (
+    AuthStateStore,
     LoginRateLimiter,
     OperatorCredentials,
     SessionManager,
@@ -329,6 +330,47 @@ def test_app_refuses_to_start_with_empty_password(host: str):
     assert len(result.stderr.strip().splitlines()) == 1
     assert "OPERATOR_PASSWORD" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_logout_revocation_and_rate_limits_survive_restart(tmp_path):
+    state_path = tmp_path / "auth_state.json"
+    now = [2000.0]
+    secret = "unit-test-only-random-secret-key-0123456789abcdef"
+
+    store_one = AuthStateStore(state_path)
+    sessions_one = SessionManager(clock=lambda: now[0], state_store=store_one)
+    limiter_one = LoginRateLimiter(
+        max_failures=2,
+        window_seconds=300,
+        lockout_seconds=60,
+        clock=lambda: now[0],
+        state_store=store_one,
+    )
+
+    token = sessions_one.create_token("desk-operator", secret, 600)
+    session = sessions_one.verify_token(token, secret, "desk-operator")
+    assert session is not None
+    sessions_one.revoke(session)
+
+    assert limiter_one.record_failure("10.0.0.9") == 0
+    assert limiter_one.record_failure("10.0.0.9") == 60
+
+    # Simulate a full process restart with fresh instances reading the same state file.
+    store_two = AuthStateStore(state_path)
+    sessions_two = SessionManager(clock=lambda: now[0], state_store=store_two)
+    limiter_two = LoginRateLimiter(
+        max_failures=2,
+        window_seconds=300,
+        lockout_seconds=60,
+        clock=lambda: now[0],
+        state_store=store_two,
+    )
+
+    assert sessions_two.verify_token(token, secret, "desk-operator") is None
+    assert limiter_two.retry_after("10.0.0.9") == 60
+
+    now[0] = 2061.0
+    assert limiter_two.retry_after("10.0.0.9") == 0
 
 
 def test_run_server_guard_rejects_empty_password(monkeypatch, capsys):
