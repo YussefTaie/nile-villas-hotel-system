@@ -77,11 +77,40 @@ export interface PaymentDraft {
   currency: CheckoutCurrency;
   paymentMethod: PaymentMethod;
   amountApplied: string;
+  amountReceived?: string;
+  tipAmount?: string;
   override?: boolean;
   overrideRate?: string;
   overrideReason?: string;
   overrideConfirmed?: boolean;
   confirmedBy?: string;
+}
+
+export function minorToDecimal(value: bigint): string {
+  return `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
+}
+
+/** Convert USD cents to payment currency cents using the checkout rate. */
+export function currencyAmountForUsd(cents: bigint, rate: string): string {
+  const micros = decimalToMinor(rate, 6, 18);
+  if (micros === null || micros <= 0n || cents <= 0n) return '0.00';
+  return minorToDecimal((cents * micros + 500_000n) / 1_000_000n);
+}
+
+export function prefillTender(invoiceTotalUsd: string, rate = '1', priorUsdCents = 0n): string {
+  return currencyAmountForUsd((decimalToMinor(invoiceTotalUsd) ?? 0n) - priorUsdCents, rate);
+}
+
+export function tenderBalance(entry: PaymentDraft) {
+  const due = decimalToMinor(entry.amountApplied);
+  const received = decimalToMinor(entry.amountReceived ?? entry.amountApplied);
+  const tip = decimalToMinor(entry.tipAmount ?? '0.00');
+  const remainder = due !== null && received !== null ? received - due : null;
+  const error = due === null || due <= 0n ? 'Enter a positive amount due with up to two decimals.'
+    : received === null || received <= 0n ? 'Enter a positive amount received with up to two decimals.'
+    : tip === null ? 'Enter a valid tip with up to two decimals.'
+    : tip > (remainder !== null && remainder > 0n ? remainder : 0n) ? 'Tip cannot exceed the amount left after payment.' : null;
+  return { due, received, remainder, tip, change: remainder !== null && remainder > 0n && tip !== null && remainder >= tip ? remainder - tip : 0n, error };
 }
 
 export interface CheckoutPaymentInput {

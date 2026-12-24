@@ -73,6 +73,7 @@ class PaymentCreate(BaseModel):
 class CheckoutRequest(BaseModel):
     payments: list[PaymentCreate] = Field(min_length=1)
     stale_rate_confirmed: bool = False
+    tip_amount: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
 
 
 class PaymentRead(BaseModel):

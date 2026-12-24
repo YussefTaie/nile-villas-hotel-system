@@ -164,8 +164,10 @@ async def test_invoice_number_search_is_case_insensitive_combined_and_paginated(
 
 @pytest.mark.asyncio
 async def test_dashboard_api_requires_valid_explicit_date_interval(
-    client: AsyncClient,
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Invalid intervals are rejected before the service is used.
+    monkeypatch.setitem(app.dependency_overrides, get_dashboard_service, lambda: None)
     missing = await client.get("/api/v1/dashboard/summary")
     reversed_interval = await client.get(
         "/api/v1/dashboard/summary?start_date=2026-01-16&end_date=2026-01-15"

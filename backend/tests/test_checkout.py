@@ -275,3 +275,15 @@ async def test_checkout_endpoint_rejects_invalid_payment_payload(
         "amount_usd_equivalent": "100", "rate_source": "BASE", "payment_method": "CASH",
     }]})
     assert response.status_code == 422
+
+@pytest.mark.asyncio
+async def test_checkout_links_tip_at_last_tender_locked_rate() -> None:
+    instance, session, _ = service()
+    await instance.checkout(9, [payment("EUR", "90", "0.900000", "100")], tip_amount=Decimal("9.00"))
+    from app.models.tip import Tip
+    tips = [item for item in session.payments if isinstance(item, Tip)]
+    assert len(tips) == 1
+    assert tips[0].invoice_id == 9
+    assert tips[0].currency == "EUR"
+    assert tips[0].exchange_rate == Decimal("0.900000")
+    assert tips[0].amount_usd_equivalent == Decimal("10.00")

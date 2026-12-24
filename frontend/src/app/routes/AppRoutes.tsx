@@ -18,6 +18,7 @@ import { Button } from '../../shared/ui/Button';
 export function AppRoutes({ degraded }: { degraded: string | null }) {
   return (
     <Routes>
+      <Route path="/" element={<RootRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppShell degraded={degraded} />}>
@@ -41,6 +42,17 @@ export function AppRoutes({ degraded }: { degraded: string | null }) {
       </Route>
     </Routes>
   );
+}
+
+function RootRedirect() {
+  const { status, checkError, retryCheck } = useAuth();
+  if (status === 'loading') {
+    return <LoadingState label="Checking session…" />;
+  }
+  if (checkError) {
+    return <ErrorState message={checkError} action={<Button onClick={retryCheck}>Try again</Button>} />;
+  }
+  return <Navigate to={status === 'authenticated' ? '/dashboard' : '/login'} replace />;
 }
 
 function RequireAuth() {

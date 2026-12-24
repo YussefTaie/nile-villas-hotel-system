@@ -99,3 +99,55 @@
   .checkout-breakdown-footer { flex-wrap: wrap; padding: 10px var(--space-md); }
   .checkout-payment-entry__columns { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Cashier checkout */
+.checkout-layout { grid-template-columns: minmax(0, 1.4fr) minmax(340px, .9fr); gap: 24px; }
+.checkout-payment-column { position: static; }
+.checkout-workspace { display: grid; gap: 18px; padding: 22px; min-width: 0; }
+.checkout-workspace-header { padding-bottom: 16px; border-bottom: 1px solid var(--outline-variant); }
+.checkout-eyebrow { color: var(--primary); font-size: 11px; font-weight: 700; letter-spacing: .1em; }
+.checkout-workspace-header h2 { margin: 5px 0; font: 600 24px/1.25 var(--font-heading); }
+.checkout-workspace-header p, .checkout-workspace-actions p, .checkout-partial-note p { margin: 0; color: var(--secondary); font-size: 13px; }
+.checkout-editor { display: grid; gap: 14px; }
+.checkout-label, .checkout-control > span { color: var(--on-surface-variant); font-size: 13px; font-weight: 600; }
+.checkout-currency-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: -8px; }
+.checkout-currency-buttons button { min-height: 42px; border: 1px solid var(--outline-variant); border-radius: 9px; background: var(--surface-container-lowest); color: var(--on-surface); font: 600 14px var(--font-body); cursor: pointer; }
+.checkout-currency-buttons button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: white; }
+.checkout-currency-buttons button:disabled { opacity: .5; cursor: not-allowed; }
+.checkout-converted { display: grid; gap: 3px; padding: 15px; background: var(--surface-container); border-radius: 12px; }
+.checkout-converted span, .checkout-rate-line small, .checkout-rate-details, .checkout-split-heading span { color: var(--secondary); font-size: 12px; }
+.checkout-converted strong { font: 600 27px/1.2 var(--font-heading); color: var(--primary); font-variant-numeric: tabular-nums; }
+.checkout-rate-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: -8px; }
+.checkout-warning { color: #805000; background: #fff0c9; border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+.checkout-rate-details summary { cursor: pointer; font-weight: 600; }
+.checkout-rate-details p { margin: 5px 0; }
+.checkout-control input[aria-invalid=true] { border-color: var(--error); }
+.checkout-split { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--outline-variant); border-radius: 12px; }
+.checkout-split-heading, .checkout-staged { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.checkout-split-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.checkout-workspace-actions, .checkout-partial-note { display: grid; gap: 10px; }
+.checkout-workspace-actions .ui-button { min-height: 48px; }
+.checkout-staged { padding: 10px; border-radius: 8px; background: var(--surface-container); font-size: 13px; flex-wrap: wrap; }
+.checkout-staged button { border: 0; background: transparent; color: var(--primary); cursor: pointer; }
+.checkout-validation { display: block; color: var(--error); font-size: 12px; }
+@media (max-width: 1050px) {
+  .checkout-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .checkout-workspace { padding: 16px; }
+  .checkout-split-fields { grid-template-columns: minmax(0, 1fr); }
+  .checkout-subtotal-total { flex-wrap: wrap; }
+  .checkout-items-table td:first-child { min-width: 130px; }
+}
+
+.checkout-item-list { display: grid; }
+.checkout-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 22px; border-top: 1px solid var(--outline-variant); }
+.checkout-item > div { display: grid; gap: 4px; min-width: 0; }
+.checkout-item strong { font-size: 14px; color: var(--on-surface); }
+.checkout-item span { font-size: 12px; color: var(--secondary); }
+.checkout-item-price { text-align: right; font-variant-numeric: tabular-nums; }
+.checkout-subtotal-card { padding: 16px; }
+@media (max-width: 600px) {
+  .checkout-item { padding: 14px 12px; }
+  .checkout-subtotal-card { padding: 12px; }
+}

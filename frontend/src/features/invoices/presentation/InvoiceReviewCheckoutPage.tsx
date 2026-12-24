@@ -1,5 +1,4 @@
-import { FeedStatus } from '../../exchange-rates/presentation/FeedStatus';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '../../../shared/ui/AsyncState';
 import { Button } from '../../../shared/ui/Button';
@@ -9,7 +8,7 @@ import { Icon } from '../../../shared/ui/Icon';
 import { PageContainer } from '../../../shared/ui/PageContainer';
 import { PageHeading } from '../../../shared/ui/PageHeading';
 import { formatOperationalDateTime, getReportingTimezone } from '../../../shared/date/reportingDate';
-import { decimalToMinor, formatMinor, formatUsd } from '../domain/invoice';
+import { currencyAmountForUsd, decimalToMinor, formatMinor, formatUsd, minorToDecimal, tenderBalance } from '../domain/invoice';
 import type { CheckoutCurrency, PaymentDraft, PaymentMethod } from '../domain/invoice';
 import { useInvoiceCheckout } from './hooks/useInvoiceCheckout';
 import './invoiceReviewCheckout.css';
@@ -34,11 +33,9 @@ export function InvoiceReviewCheckoutPage() {
   const rawRoundingAdjustment = hasCompleteQuote && typeof lastEquivalent === 'bigint' && checkout.paymentEntries.length > 1
     ? (lastEquivalent > expectedLastEquivalent ? lastEquivalent - expectedLastEquivalent : expectedLastEquivalent - lastEquivalent) : 0n;
   const roundingAdjustment = checkout.quote.valid ? rawRoundingAdjustment : 0n;
-  const roundingSettlesInvoice = roundingAdjustment > 0n;
-  const remainingLabel = roundingSettlesInvoice ? formatMinor(0n) : checkout.quote.remainingCents < 0n
-    ? `Over by ${formatMinor(-checkout.quote.remainingCents)}`
-    : formatMinor(checkout.quote.remainingCents);
-  const canPay = Boolean(checkout.invoice && checkout.invoice.status === 'OPEN' && checkout.invoice.items.length > 0 && checkout.quote.valid && (!checkout.needsStaleConfirmation || checkout.staleConfirmed) && !checkout.submitting && !checkout.loading);
+  const activeEntry = checkout.paymentEntries.at(-1)!;
+  const balance = tenderBalance(activeEntry);
+  const canPay = Boolean(checkout.invoice && checkout.invoice.status === 'OPEN' && checkout.invoice.items.length > 0 && checkout.quote.valid && !balance.error && balance.remainder !== null && balance.remainder >= 0n && (!checkout.needsStaleConfirmation || checkout.staleConfirmed) && !checkout.submitting && !checkout.loading);
 
   if (invoiceId === null) {
     return <PageContainer><PageHeading title="Invoice Review & Checkout" description="Review the saved invoice and record its payment." /><Card><ErrorState message="A valid invoiceId is required to review an invoice." action={<Button onClick={() => navigate('/invoices/new')}>Create Invoice</Button>} /></Card></PageContainer>;
@@ -49,7 +46,8 @@ export function InvoiceReviewCheckoutPage() {
 
   const invoice = checkout.invoice;
   const isPayable = invoice.status === 'OPEN';
-  const missingCurrencies = (['EUR', 'EGP'] as const).filter((currency) => !currentRates.has(currency));
+  const partial = balance.due !== null && balance.received !== null && balance.due > 0n &&
+    (balance.received < balance.due || balance.received === balance.due && checkout.quote.remainingCents > 0n) && !balance.error;
 
   return (
     <PageContainer>
@@ -61,7 +59,6 @@ export function InvoiceReviewCheckoutPage() {
       {checkout.notice && <p className="checkout-message checkout-message--success" role="status">{checkout.notice}</p>}
       {checkout.error && <p className="checkout-message checkout-message--error" role="alert">{checkout.error} {checkout.checkoutConfirmed && <Button variant="quiet" onClick={() => void checkout.reload()}>Reload details</Button>}</p>}
 
-      <FeedStatus />
       <div className="checkout-layout">
         <section className="checkout-review-column" aria-label="Invoice review">
           <Card className="checkout-breakdown-card">
@@ -70,21 +67,17 @@ export function InvoiceReviewCheckoutPage() {
               <span>{invoice.items.length} {invoice.items.length === 1 ? 'line item' : 'line items'}</span>
             </div>
             {invoice.items.length === 0 ? <EmptyState>This invoice has no saved items and cannot be paid.</EmptyState> : (
-              <div className="checkout-table-scroll"><table className="checkout-items-table">
-                <thead><tr><th>Item description</th><th>Category</th><th>Qty</th><th>Unit price (USD)</th><th>Line total (USD)</th></tr></thead>
-                <tbody>{invoice.items.map((item) => <tr key={item.id}>
-                  <td><strong>{item.productNameSnapshot}</strong></td><td><span className="checkout-category">{item.categoryNameSnapshot}</span></td>
-                  <td>{item.quantity}</td><td>{formatUsd(item.unitPriceUsd)}</td><td><strong>{formatUsd(item.lineTotalUsd)}</strong></td>
-                </tr>)}</tbody>
-              </table></div>
+              <div className="checkout-item-list">{invoice.items.map((item) => <div className="checkout-item" key={item.id}>
+                <div><strong>{item.productNameSnapshot}</strong><span>{item.categoryNameSnapshot}</span></div>
+                <div className="checkout-item-price"><strong>{formatUsd(item.lineTotalUsd)}</strong>
+                  <span>{item.quantity} × {formatUsd(item.unitPriceUsd)}</span></div>
+              </div>)}</div>
             )}
-            <div className="checkout-breakdown-footer"><span>{invoice.items.length} distinct line items · {invoice.items.reduce((sum, item) => sum + item.quantity, 0)} total units</span><span>USD base ledger</span></div>
+            <div className="checkout-breakdown-footer"><span>{invoice.items.reduce((sum, item) => sum + item.quantity, 0)} total units</span><span>Prices in USD</span></div>
           </Card>
 
           <Card className="checkout-subtotal-card">
-            <div className="checkout-section-heading"><h2>Financial Subtotal Breakdown</h2><span>USD base ledger</span></div>
-            <div className="checkout-subtotal-row"><span>Base subtotal</span><strong>{formatUsd(invoice.totalAmountUsd)}</strong></div>
-            <div className="checkout-subtotal-total"><div><strong>Total in base USD</strong><span>Includes all invoice items</span></div><strong>{formatUsd(invoice.totalAmountUsd)} <small>USD</small></strong></div>
+            <div className="checkout-subtotal-total"><div><strong>Invoice total</strong><span>Base currency · USD</span></div><strong>{formatUsd(invoice.totalAmountUsd)} <small>USD</small></strong></div>
           </Card>
 
           {invoice.status === 'PAID' && checkout.payments.length > 0 && <Card className="checkout-recorded-card">
@@ -96,112 +89,115 @@ export function InvoiceReviewCheckoutPage() {
           </Card>}
         </section>
 
+
         <aside className="checkout-payment-column" aria-label="Payment and settlement">
-          <Card className="checkout-rates-card">
-            <div className="checkout-section-heading">
-              <div><Icon name="currency_exchange" /><h2>Select Payment Currency</h2></div>
-              <Chip>{1 + checkout.rates.length} rates available</Chip>
+          {isPayable ? <Card className="checkout-workspace">
+            <div className="checkout-workspace-header">
+              <div className="checkout-eyebrow">CHECKOUT · TENDER {checkout.paymentEntries.length}</div>
+              <h2>Record payment</h2>
+              <p>Choose a currency and enter what the guest handed over.</p>
             </div>
-            <p className="checkout-hint">Rates are foreign currency units per 1 USD. Current rates are locked for this checkout.</p>
-            <div className="checkout-rate-options">
-              <RateOption currency="USD" rateLabel="1.000000" source="BASE" effectiveAt={null} selected={checkout.paymentEntries.some((entry) => entry.currency === 'USD')} />
-              {(['EUR', 'EGP'] as const).map((currency) => {
-                const rate = currentRates.get(currency);
-                return <RateOption key={currency} currency={currency} rateLabel={rate?.rateToUsd ?? null} source={rate?.source ?? null} effectiveAt={rate?.effectiveFrom ?? null} rateDate={rate?.rateDate} age={rate?.ageBankingDays} stale={rate?.stale} provider={rate?.provider} selected={checkout.paymentEntries.some((entry) => entry.currency === currency)} unavailable={!rate} />;
-              })}
-            </div>
-            {checkout.ratesLoading && <div className="checkout-rate-status"><LoadingState label="Loading current exchange rates…" /></div>}
-            {checkout.rateError && <div className="checkout-rate-error" role="alert">{checkout.rateError} USD remains available. <Button variant="quiet" onClick={() => void checkout.reloadRates()}>Retry rates</Button></div>}
-            {!checkout.ratesLoading && !checkout.rateError && missingCurrencies.length > 0 && <p className="checkout-rate-unavailable">A current {missingCurrencies.join(' and ')} rate is not configured. {missingCurrencies.length === 1 ? 'That currency cannot' : 'Those currencies cannot'} be selected.</p>}
-          </Card>
-
-          {isPayable && <Card className="checkout-tender-card">
-            <div className="checkout-section-heading"><div><Icon name="payments" /><h2>Tender Entries</h2></div><Chip>{checkout.paymentEntries.length} {checkout.paymentEntries.length === 1 ? 'payment' : 'payments'}</Chip></div>
-            <div className="checkout-tender-list">
-              {checkout.paymentEntries.map((entry, index) => {
-                const rate = entry.currency === 'USD' ? null : currentRates.get(entry.currency);
-                const equivalent = checkout.quote.equivalents[index];
-                const currencyUnavailable = entry.currency !== 'USD' && !rate;
-                return <PaymentEntry key={entry.key} entry={entry} index={index} rate={rate ?? null} equivalent={typeof equivalent === 'bigint' ? equivalent : null}
-                  ratesLoading={checkout.ratesLoading} eurAvailable={Boolean(checkout.rateMap.EUR)} egpAvailable={Boolean(checkout.rateMap.EGP)} currencyUnavailable={currencyUnavailable}
-                  onChangeCurrency={(currency) => checkout.changeCurrency(entry.key, currency)}
-                  onChangeMethod={(method) => checkout.changeMethod(entry.key, method)}
-                  onOverride={(update) => checkout.updateEntry(entry.key, update)}
-                  onChangeAmount={(amountApplied) => checkout.updateEntry(entry.key, { amountApplied })}
-                  onRemove={() => checkout.removeEntry(entry.key)} canRemove={checkout.paymentEntries.length > 1} />;
-              })}
-            </div>
-            <Button variant="secondary" fullWidth onClick={checkout.addEntry}><Icon name="add" />Add another payment</Button>
-            <div className="checkout-rate-lock"><Icon name="verified_user" /><span>Exchange rates are recorded with each payment. Existing rates cannot be edited from checkout.</span></div>
-          </Card>}
-
-          <Card className="checkout-settlement-card">
-            <div className="checkout-settlement-total"><span>Final amount payable</span><strong>{formatUsd(invoice.totalAmountUsd)}</strong></div>
-            {isPayable ? <>
-              <div className="checkout-settlement-row"><span>Combined USD equivalent</span><strong>{hasCompleteQuote ? formatMinor(checkout.quote.totalEquivalentCents) : '—'}</strong></div>
-              <div className={`checkout-settlement-row checkout-settlement-row--remaining${checkout.quote.remainingCents < 0n && !roundingSettlesInvoice ? ' is-over' : ''}`}><span>{checkout.quote.remainingCents < 0n && !roundingSettlesInvoice ? 'Over by' : 'Remaining in USD'}</span><strong>{remainingLabel}</strong></div>
-              {roundingAdjustment > 0n && <p className="checkout-rounding-note">The backend will adjust the final USD equivalent by {formatMinor(roundingAdjustment)} to settle the invoice exactly.</p>}
-              {checkout.quote.error && <p className="checkout-validation" role="status">{checkout.quote.error}</p>}
-              {checkout.needsStaleConfirmation && <label role="alert"><input type="checkbox" checked={checkout.staleConfirmed} onChange={(event) => checkout.setStaleConfirmed(event.target.checked)} /> I confirm using the stale exchange rate for this payment.</label>}
+            {checkout.paymentEntries.slice(0, -1).map((entry, index) => <div className="checkout-staged" key={entry.key}>
+              <span>Payment {index + 1} · {entry.currency}</span><strong>{formatMinor(decimalToMinor(entry.amountApplied) ?? 0n, entry.currency)}</strong>
+              <button type="button" onClick={() => checkout.removeEntry(entry.key)}>Remove</button>
+            </div>)}
+            <PaymentEditor key={activeEntry.key} entry={activeEntry} rate={activeEntry.currency === 'USD' ? undefined : currentRates.get(activeEntry.currency)}
+              ratesLoading={checkout.ratesLoading} rates={checkout.rates} rateError={checkout.rateError}
+              invoiceCents={invoiceCents} quoteError={checkout.quote.error}
+              onCurrency={(currency) => checkout.changeCurrency(activeEntry.key, currency)}
+              onUpdate={(update) => checkout.updateEntry(activeEntry.key, update)} />
+            {partial && <div className="checkout-partial-note">
+              <p>Record this partial payment and add the next tender.</p>
+              <Button variant="secondary" fullWidth onClick={checkout.addEntry}>Add partial payment</Button>
+            </div>}
+            {roundingAdjustment > 0n && <p className="checkout-rounding-note">Final USD rounding adjustment {formatMinor(roundingAdjustment)}.</p>}
+            <div className="checkout-workspace-actions">
+              {checkout.needsStaleConfirmation && <label className="checkout-warning"><input type="checkbox" checked={checkout.staleConfirmed} onChange={(event) => checkout.setStaleConfirmed(event.target.checked)} /> Confirm use of the stale exchange rate.</label>}
               <Button variant="primary" fullWidth disabled={!canPay} onClick={() => void checkout.submitCheckout()}>
-                {checkout.submitting ? <><span className="async-state__spinner" />Completing payment…</> : <><Icon name="receipt_long" />Complete Invoice</>}
+                <Icon name="receipt_long" />{checkout.submitting ? 'Completing payment…' : 'Complete invoice'}
               </Button>
-              <p className="checkout-no-gateway-note">CASH and VISA are recorded as payment methods. No card information or authorization is collected.</p>
-            </> : <>
-              <Chip tone={invoice.status === 'PAID' ? 'success' : 'error'}>{invoice.status === 'PAID' ? 'Payment complete' : 'Payment unavailable'}</Chip>
-              <p className="checkout-terminal-message">{invoice.status === 'PAID' ? 'This invoice has already been paid and cannot be checked out again.' : 'Cancelled invoices cannot be paid.'}</p>
-              {checkout.checkoutConfirmed && <Button variant="primary" fullWidth onClick={() => navigate(`/invoices/${invoice.id}`)}><Icon name="description" />View Invoice Details</Button>}
-              {invoice.status === 'PAID' && checkout.payments.length === 0 && <Button variant="secondary" fullWidth onClick={() => void checkout.reload()}>Reload payment records</Button>}
-            </>}
-          </Card>
+              <p>CASH and VISA are recorded as payment methods.</p>
+            </div>
+          </Card> : <Card className="checkout-workspace">
+            <div className="checkout-workspace-header"><div className="checkout-eyebrow">CHECKOUT</div><h2>{invoice.status === 'PAID' ? 'Payment complete' : 'Payment unavailable'}</h2></div>
+            <p>{invoice.status === 'PAID' ? 'This invoice has already been paid.' : 'Cancelled invoices cannot be paid.'}</p>
+            {checkout.checkoutConfirmed && <Button variant="primary" fullWidth onClick={() => navigate('/invoices/' + invoice.id)}>View invoice details</Button>}
+          </Card>}
         </aside>
       </div>
     </PageContainer>
   );
 }
 
-function RateOption({ currency, rateLabel, source, effectiveAt, selected, unavailable = false, rateDate, age, stale, provider }: {
-  rateDate?: string | null; age?: number | null; stale?: boolean; provider?: string | null;
-  currency: CheckoutCurrency; rateLabel: string | null; source: string | null; effectiveAt: string | null; selected: boolean; unavailable?: boolean;
+function PaymentEditor({ entry, rate, rates, ratesLoading, rateError, invoiceCents, quoteError, onCurrency, onUpdate }: {
+  entry: PaymentDraft; rate?: import('../../exchange-rates/domain/exchangeRate').ExchangeRate;
+  rates: import('../../exchange-rates/domain/exchangeRate').ExchangeRate[]; ratesLoading: boolean; rateError: string | null;
+  invoiceCents: bigint; quoteError: string | null; onCurrency: (currency: CheckoutCurrency) => void; onUpdate: (update: Partial<Omit<PaymentDraft, 'key'>>) => void;
 }) {
-  const info = currencyInfo[currency];
-  return <div className={`checkout-rate-option${selected ? ' checkout-rate-option--selected' : ''}${unavailable ? ' checkout-rate-option--disabled' : ''}`} aria-label={`${currency} ${unavailable ? 'unavailable' : selected ? 'selected' : 'available'}`}>
-    <span className="checkout-rate-dot" aria-hidden="true">{selected ? '●' : unavailable ? '○' : '◯'}</span>
-    <div className="checkout-rate-option__copy"><strong>{currency} ({info.sign}) <small>{info.name}</small></strong><span>{unavailable ? 'No current rate configured' : `Rate: ${rateLabel} ${currency} per 1 USD · ${source}`}</span>{effectiveAt && <time dateTime={effectiveAt}>Effective {formatOperationalDateTime(effectiveAt)} {getReportingTimezone()}</time>}</div>
-    {rateDate && <span>{rateDate} · {age ?? 0} banking days{stale && ' · Stale'}</span>}
-    {provider === 'OPEN_ER_API' && <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>}
-    <strong className="checkout-rate-option__rate">{unavailable ? 'Unavailable' : rateLabel}</strong>
-  </div>;
-}
-
-function PaymentEntry({ entry, index, rate, equivalent, ratesLoading, eurAvailable, egpAvailable, currencyUnavailable, onChangeCurrency, onChangeMethod, onChangeAmount, onOverride, onRemove, canRemove }: {
-  entry: PaymentDraft; index: number; rate: { rateToUsd: string; source: string; effectiveFrom: string } | null; equivalent: bigint | null;
-  ratesLoading: boolean; eurAvailable: boolean; egpAvailable: boolean; currencyUnavailable: boolean; onChangeCurrency: (currency: CheckoutCurrency) => void;
-  onOverride: (update: Partial<Pick<PaymentDraft, "override" | "overrideRate" | "overrideReason" | "overrideConfirmed" | "confirmedBy">>) => void; onChangeMethod: (method: PaymentMethod) => void; onChangeAmount: (amount: string) => void; onRemove: () => void; canRemove: boolean;
-}) {
+  const [changeText, setChangeText] = useState<string | null>(null);
+  const balance = tenderBalance(entry);
   const selectedRate = entry.currency === 'USD' ? '1.000000' : entry.override ? entry.overrideRate : rate?.rateToUsd;
-  const selectedSource = entry.currency === 'USD' ? 'BASE' : entry.override ? 'MANUAL' : rate?.source;
-  return <div className="checkout-payment-entry">
-    <div className="checkout-payment-entry__heading"><strong>Payment {index + 1}</strong><button type="button" className="checkout-remove-entry" aria-label={`Remove payment ${index + 1}`} disabled={!canRemove} onClick={onRemove}><Icon name="delete" size={18} /></button></div>
-    <label className="checkout-control"><span>Currency</span><select value={entry.currency} onChange={(event) => onChangeCurrency(event.target.value as CheckoutCurrency)}>
-      <option value="USD">USD · US Dollar</option>
-      <option value="EUR" disabled={ratesLoading || !eurAvailable}>EUR · Euro{!eurAvailable ? ' (no current rate)' : ''}</option>
-      <option value="EGP" disabled={ratesLoading || !egpAvailable}>EGP · Egyptian Pound{!egpAvailable ? ' (no current rate)' : ''}</option>
-    </select></label>
-    <div className="checkout-payment-entry__columns">
-      <label className="checkout-control"><span>Payment method</span><select value={entry.paymentMethod} onChange={(event) => onChangeMethod(event.target.value as PaymentMethod)}><option value="CASH">CASH</option><option value="VISA">VISA</option></select></label>
-      <label className="checkout-control"><span>Amount applied ({entry.currency})</span><input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={entry.amountApplied} onChange={(event) => onChangeAmount(event.target.value)} aria-label={`Amount applied for payment ${index + 1}`} /></label>
+  const tip = balance.tip ?? 0n;
+  const change = balance.change;
+  const remainder = balance.remainder ?? 0n;
+  const splitError = balance.error || (tip > 0n && entry.currency !== 'USD' && !selectedRate ? 'A rate is required for the tip.' : null);
+  return <div className="checkout-editor">
+    <div className="checkout-label">Payment currency</div>
+    <div className="checkout-currency-buttons" role="group" aria-label="Payment currency">
+      {(['USD', 'EGP', 'EUR'] as const).map((currency) => <button key={currency} type="button" aria-pressed={entry.currency === currency}
+        disabled={currency !== 'USD' && (ratesLoading || !rates.some((r) => r.currency === currency))}
+        onClick={() => { setChangeText(null); onCurrency(currency); }}>{currency}</button>)}
     </div>
-    {entry.currency !== 'USD' && <div>
-      <label><input type="checkbox" checked={Boolean(entry.override)} onChange={(event) => onOverride({ override: event.target.checked })} /> Override rate for this invoice</label>
-      {entry.override && <>
-        <label className="checkout-control"><span>Rate per USD</span><input inputMode="decimal" value={entry.overrideRate ?? ''} onChange={(event) => onOverride({ overrideRate: event.target.value })} /></label>
-        <label className="checkout-control"><span>Override reason</span><input maxLength={500} value={entry.overrideReason ?? ''} onChange={(event) => onOverride({ overrideReason: event.target.value })} /></label>
-        <label><input type="checkbox" checked={Boolean(entry.overrideConfirmed)} onChange={(event) => onOverride({ overrideConfirmed: event.target.checked })} /> I confirm this override, including any change over 10%</label>
-        {entry.overrideConfirmed && <label className="checkout-control"><span>Confirming operator name</span><input maxLength={100} value={entry.confirmedBy ?? ''} onChange={(event) => onOverride({ confirmedBy: event.target.value })} /></label>}
-      </>}
+    <div className="checkout-converted">
+      <span>Invoice total in {entry.currency}</span>
+      <strong>{selectedRate ? formatMinor(decimalToMinor(currencyAmountForUsd(invoiceCents, selectedRate)) ?? 0n, entry.currency) : '—'}</strong>
+    </div>
+    <div className="checkout-rate-line">
+      <small>{selectedRate ? '1 USD = ' + selectedRate + ' ' + entry.currency : 'Rate unavailable'}</small>
+      {rate?.stale && <span className="checkout-warning">Stale rate</span>}
+    </div>
+    {rateError && <p className="checkout-warning">Rates unavailable. USD remains available.</p>}
+    {rate && <details className="checkout-rate-details"><summary>Rate details</summary>
+      <p>{rate.source} · {rate.provider ?? 'Unspecified provider'}</p>
+      <p>Effective {formatOperationalDateTime(rate.effectiveFrom)} {getReportingTimezone()}</p>
+      <p>{rate.rateDate} · {rate.ageBankingDays ?? 0} banking days{rate.stale ? ' · Stale' : ''}</p>
+    </details>}
+    <label className="checkout-control"><span>Payment method</span><select value={entry.paymentMethod} onChange={(event) => onUpdate({ paymentMethod: event.target.value as PaymentMethod })}>
+      <option value="CASH">Cash</option><option value="VISA">Visa</option>
+    </select></label>
+    <label className="checkout-control"><span>Amount due on this tender ({entry.currency})</span>
+      <input inputMode="decimal" value={entry.amountApplied} onChange={(event) => onUpdate({ amountApplied: event.target.value, amountReceived: undefined, tipAmount: undefined })} />
+      {quoteError && <small className="checkout-validation" role="status">{quoteError}</small>}
+    </label>
+    <label className="checkout-control"><span>Amount received ({entry.currency})</span>
+      <input inputMode="decimal" value={entry.amountReceived ?? entry.amountApplied} aria-invalid={Boolean(splitError)}
+        onChange={(event) => { setChangeText(null); onUpdate({ amountReceived: event.target.value, tipAmount: undefined }); }} />
+      {splitError && <small className="checkout-validation" role="alert">{splitError}</small>}
+    </label>
+    {remainder >= 0n && !balance.error && <div className="checkout-split">
+      <div className="checkout-split-heading"><span>Available change</span><strong>{formatMinor(remainder, entry.currency)}</strong></div>
+      <div className="checkout-split-fields">
+        <label className="checkout-control"><span>Change returned</span>
+          <input inputMode="decimal" value={changeText ?? minorToDecimal(change)} onChange={(event) => {
+            const value = event.target.value; setChangeText(value);
+            const cents = decimalToMinor(value);
+            if (cents !== null && cents <= remainder) onUpdate({ tipAmount: minorToDecimal(remainder - cents) });
+          }} onBlur={() => setChangeText(null)} />
+          {changeText !== null && (decimalToMinor(changeText) === null || (decimalToMinor(changeText) ?? 0n) > remainder) &&
+            <small className="checkout-validation">Change must be within the available amount.</small>}
+        </label>
+        <label className="checkout-control"><span>Tip ({entry.currency})</span><input inputMode="decimal" value={entry.tipAmount ?? '0.00'}
+          onChange={(event) => { setChangeText(null); onUpdate({ tipAmount: event.target.value }); }} /></label>
+      </div>
     </div>}
-    <div className="checkout-payment-entry__conversion"><span>{currencyUnavailable ? 'Current exchange rate unavailable' : `Rate ${selectedRate ?? '—'} · ${selectedSource ?? '—'}`}</span><strong>USD equivalent: {equivalent === null ? '—' : formatMinor(equivalent)}</strong></div>
-    {rate?.effectiveFrom && <small className="checkout-payment-entry__effective">Rate effective {formatOperationalDateTime(rate.effectiveFrom)} {getReportingTimezone()}</small>}
+    {entry.currency !== 'USD' && <details className="checkout-rate-details"><summary>Manual rate override</summary>
+      <label><input type="checkbox" checked={Boolean(entry.override)} onChange={(event) => onUpdate({ override: event.target.checked })} /> Override rate</label>
+      {entry.override && <>
+        <label className="checkout-control"><span>Rate per USD</span><input inputMode="decimal" value={entry.overrideRate ?? ''} onChange={(event) => onUpdate({ overrideRate: event.target.value })} /></label>
+        <label className="checkout-control"><span>Reason</span><input value={entry.overrideReason ?? ''} onChange={(event) => onUpdate({ overrideReason: event.target.value })} /></label>
+        <label><input type="checkbox" checked={Boolean(entry.overrideConfirmed)} onChange={(event) => onUpdate({ overrideConfirmed: event.target.checked })} /> Confirm override</label>
+        {entry.overrideConfirmed && <label className="checkout-control"><span>Operator name</span><input value={entry.confirmedBy ?? ''} onChange={(event) => onUpdate({ confirmedBy: event.target.value })} /></label>}
+      </>}
+    </details>}
   </div>;
 }

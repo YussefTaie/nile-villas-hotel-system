@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.invoice import Invoice, InvoiceItem
 from app.models.product import Product
 from app.models.payment import Payment
+from app.models.tip import Tip
 from app.repositories.invoices import InvoiceRepository
 from app.schemas.invoices import InvoiceStatus, PaymentCreate
 from app.services.exchange_rates import exceeds_rate_band, rate_matches_current
@@ -168,7 +169,8 @@ class InvoiceService:
             raise InvoiceNotFound
         return await self.repository.list_payments(invoice_id)
 
-    async def checkout(self, invoice_id: int, payments: list[PaymentCreate], stale_rate_confirmed: bool = False) -> Invoice:
+    async def checkout(self, invoice_id: int, payments: list[PaymentCreate], stale_rate_confirmed: bool = False,
+                       tip_amount: Decimal | None = None) -> Invoice:
         async with self.session.begin():
             invoice = await self._lock_open_invoice(invoice_id)
             if invoice.total_amount_usd <= 0:
@@ -272,6 +274,16 @@ class InvoiceService:
                     rate_provider=("BASE" if payment.currency == "USD" else "MANUAL" if payment.override_reason is not None
                                    else getattr(locked_rates.get(payment.currency), "provider", None) or payment.rate_source),
                     payment_method=payment.payment_method,
+                ))
+            if tip_amount is not None:
+                last = payments[-1]
+                tip_usd = converted_usd(tip_amount, last.exchange_rate)
+                if tip_amount <= 0 or tip_usd <= 0:
+                    raise CheckoutValidationError("Tip must convert to at least $0.01 USD")
+                self.session.add(Tip(
+                    invoice_id=invoice.id, currency=last.currency, amount_received=tip_amount,
+                    exchange_rate=last.exchange_rate, amount_usd_equivalent=tip_usd,
+                    rate_source=last.rate_source, payment_method=last.payment_method,
                 ))
             invoice.rate_overrides = [
                 {"currency": p.currency, "rate": str(p.exchange_rate), "reason": p.override_reason.strip(),

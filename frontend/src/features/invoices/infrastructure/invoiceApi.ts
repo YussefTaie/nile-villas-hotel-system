@@ -80,9 +80,9 @@ export const invoiceApi: InvoiceRepository = {
       paymentMethod: tip.payment_method, createdAt: tip.created_at,
     }));
   },
-  async checkout(invoiceId, payments: CheckoutPaymentInput[], staleConfirmed = false) {
+  async checkout(invoiceId, payments: CheckoutPaymentInput[], staleConfirmed = false, tipAmount?: string) {
     const value = await request<InvoiceResponse>(`/invoices/${invoiceId}/checkout`, {
-      method: 'POST', body: JSON.stringify({ payments, stale_rate_confirmed: staleConfirmed }),
+      method: 'POST', body: JSON.stringify({ payments, stale_rate_confirmed: staleConfirmed, ...(tipAmount ? { tip_amount: tipAmount } : {}) }),
     });
     return value.status;
   },
