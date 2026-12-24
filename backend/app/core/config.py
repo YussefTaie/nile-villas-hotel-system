@@ -13,6 +13,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
+MIN_SECRET_KEY_LENGTH = 32
+_PLACEHOLDER_SECRET_KEYS = frozenset({
+    "replace-with-a-strong-random-secret",
+    "replace_with_a_random_value",
+    "change-me",
+    "change_me",
+    "changeme",
+    "secret",
+    "your-secret-key",
+    "your_secret_key",
+    "placeholder",
+    "development",
+    "dev-secret",
+    "test-secret",
+})
+
+
 class Settings(BaseSettings):
     """Central configuration for the Nile Villas system.
 
@@ -66,6 +83,16 @@ class Settings(BaseSettings):
     ALLOW_NO_AUTH: bool = False
     SESSION_COOKIE_NAME: str = "nile_villas_session"
     SESSION_TTL_SECONDS: int = Field(default=12 * 60 * 60, ge=60, le=7 * 24 * 60 * 60)
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def validate_secret_key(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or len(cleaned) < MIN_SECRET_KEY_LENGTH:
+            raise ValueError(f"SECRET_KEY must be at least {MIN_SECRET_KEY_LENGTH} characters long")
+        if cleaned.lower() in _PLACEHOLDER_SECRET_KEYS:
+            raise ValueError("SECRET_KEY must not be a placeholder value")
+        return value
 
     @field_validator("OPERATOR_USERNAME")
     @classmethod

@@ -12,6 +12,7 @@ if sys.platform == "win32":
 
 # Ensure app.main can be imported in test environments whose local .env omits OPERATOR_PASSWORD.
 os.environ.setdefault("OPERATOR_PASSWORD", "test-suite-operator-password-123")
+os.environ.setdefault("SECRET_KEY", "unit-test-only-random-secret-key-0123456789abcdef")
 
 import pytest
 from httpx import ASGITransport, AsyncClient

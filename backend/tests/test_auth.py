@@ -28,7 +28,7 @@ from app.db.schema_revision import SchemaStatus
 @pytest.fixture
 def configured_auth(monkeypatch):
     monkeypatch.setattr(settings, "OPERATOR_USERNAME", "desk-operator")
-    monkeypatch.setattr(settings, "SECRET_KEY", "unit-test-secret-key")
+    monkeypatch.setattr(settings, "SECRET_KEY", "unit-test-only-random-secret-key-0123456789abcdef")
     operator_credentials.configure("correct-horse-battery-staple")
     session_manager.reset()
     login_rate_limiter.reset()
@@ -263,7 +263,7 @@ def test_settings_reject_empty_password_regardless_of_host(host: str):
         Settings(
             _env_file=None,
             DATABASE_URL="postgresql+psycopg://localhost/example",
-            SECRET_KEY="test-only",
+            SECRET_KEY="unit-test-only-random-secret-key-0123456789abcdef",
             HOST=host,
             OPERATOR_PASSWORD="",
             ALLOW_NO_AUTH=False,
@@ -274,7 +274,7 @@ def test_allow_no_auth_permits_empty_password_and_prints_warning(monkeypatch, ca
     env = {
         **os.environ,
         "DATABASE_URL": "postgresql+psycopg://localhost/unused",
-        "SECRET_KEY": "test-only",
+        "SECRET_KEY": "unit-test-only-random-secret-key-0123456789abcdef",
         "HOST": "127.0.0.1",
         "OPERATOR_PASSWORD": "",
         "ALLOW_NO_AUTH": "1",
@@ -313,7 +313,7 @@ def test_app_refuses_to_start_with_empty_password(host: str):
     env = {
         **os.environ,
         "DATABASE_URL": "postgresql+psycopg://localhost/unused",
-        "SECRET_KEY": "test-only",
+        "SECRET_KEY": "unit-test-only-random-secret-key-0123456789abcdef",
         "HOST": host,
         "OPERATOR_PASSWORD": "",
         "ALLOW_NO_AUTH": "0",

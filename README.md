@@ -45,6 +45,13 @@ SKIP_SCHEMA_REVISION_CHECK=False
 development without a login screen, explicitly set `ALLOW_NO_AUTH=1`; the
 server prints a startup warning stating that login is disabled.
 
+`SECRET_KEY` must be at least 32 characters and must not be a placeholder
+value. Generate one with:
+
+```powershell
+backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
 The timezone must be an IANA name. Restart the backend and reload the browser
 after changing it. Environment variables override the file. The frontend uses
 `/api/v1` by default. For development, `frontend/.env` can override
