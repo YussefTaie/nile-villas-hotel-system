@@ -7,7 +7,7 @@ from sqlalchemy import (
     BigInteger, CheckConstraint, ForeignKey, Identity, Index, Integer, Numeric, String,
     UniqueConstraint, func, text,
 )
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -37,6 +37,7 @@ class Invoice(TimestampMixin, Base):
     )
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'OPEN'"))
     total_amount_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, server_default=text("0.00"))
+    rate_overrides: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
     cancelled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
 

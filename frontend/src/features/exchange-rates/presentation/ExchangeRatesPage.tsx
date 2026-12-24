@@ -1,4 +1,5 @@
 import { FeedStatus } from './FeedStatus';
+import { request } from '../../../shared/api/apiClient';
 import { useState } from 'react';
 import { Button } from '../../../shared/ui/Button';
 import { Card } from '../../../shared/ui/Card';
@@ -26,7 +27,7 @@ function displayRate(rate: string) {
   return Number.isFinite(value) ? numberFormat.format(value) : rate;
 }
 
-function RateCard({ currency, rate }: { currency: Currency; rate?: ExchangeRate }) {
+function RateCard({ currency, rate, onPin }: { currency: Currency; rate?: ExchangeRate; onPin: () => void }) {
   return (
     <Card className="exchange-current-card">
       <div className="exchange-current-card__top">
@@ -42,6 +43,7 @@ function RateCard({ currency, rate }: { currency: Currency; rate?: ExchangeRate 
         {rate?.provider === 'OPEN_ER_API' && <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>}
         <span>Effective from</span><strong>{rate ? formatDate(rate.effectiveFrom) : '—'}</strong>
       </div>
+      {rate && <Button onClick={onPin}>{rate.pinned ? 'Pinned · Resume automatic updates' : 'Pin rate'}</Button>}
     </Card>
   );
 }
@@ -58,6 +60,16 @@ export function ExchangeRatesPage() {
   const currentByCurrency = new Map(rates.currentRates.map((rate) => [rate.currency, rate]));
   const totalPages = Math.max(1, Math.ceil(rates.history.total / rates.history.limit));
   const currentPage = Math.floor(rates.offset / rates.history.limit) + 1;
+
+  async function togglePin(rate: ExchangeRate) {
+    if (!window.confirm(rate.pinned ? 'Allow automatic updates for this currency?' : 'Pin this rate?')) return;
+    try {
+      await request(`/exchange-rates/${rate.currency}/pin?pinned=${!rate.pinned}`, { method: 'PATCH' });
+      await rates.load();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to update the pin.');
+    }
+  }
 
   function openAddDialog() {
     rates.clearMessages();
@@ -129,12 +141,13 @@ export function ExchangeRatesPage() {
             <div className="exchange-unavailable">Current exchange rates are unavailable until the connection is restored.</div>
           ) : (
             <div className="exchange-current-grid">
-              <RateCard currency="EUR" rate={currentByCurrency.get('EUR')} />
-              <RateCard currency="EGP" rate={currentByCurrency.get('EGP')} />
+              <RateCard currency="EUR" rate={currentByCurrency.get('EUR')} onPin={() => { const rate = currentByCurrency.get('EUR'); if (rate) void togglePin(rate); }} />
+              <RateCard currency="EGP" rate={currentByCurrency.get('EGP')} onPin={() => { const rate = currentByCurrency.get('EGP'); if (rate) void togglePin(rate); }} />
             </div>
           )}
         </Card>
 
+        {!dialogOpen && formError && <p role="alert">{formError}</p>}
         {rates.notice && <div className="exchange-message exchange-message--success" role="status">{rates.notice}</div>}
         {rates.error && <ErrorState message={rates.error} action={<Button onClick={() => void rates.load(rates.offset)}>Retry</Button>} />}
 

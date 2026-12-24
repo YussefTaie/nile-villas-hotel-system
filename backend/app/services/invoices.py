@@ -184,13 +184,20 @@ class InvoiceService:
             converted: list[Decimal] = []
             for payment in payments:
                 if payment.currency == "USD":
+                    if payment.override_reason is not None:
+                        raise CheckoutValidationError("USD payments cannot override the base rate")
                     if payment.exchange_rate != Decimal("1") or payment.rate_source != "BASE":
                         raise CheckoutValidationError("USD payments must use exchange_rate 1 and rate_source BASE")
                 elif payment.rate_source not in {"MANUAL", "CENTRAL_BANK"}:
                     raise CheckoutValidationError("Foreign currency payments must use MANUAL or CENTRAL_BANK rates")
                 else:
                     current_rate = locked_rates[payment.currency]
-                    if not rate_matches_current(current_rate, payment.exchange_rate, payment.rate_source):
+                    if payment.override_reason is not None:
+                        if payment.rate_source != "MANUAL" or not payment.override_reason.strip():
+                            raise CheckoutValidationError("A manual override requires a reason")
+                    elif current_rate is None:
+                        raise CheckoutValidationError(f"No current {payment.currency} exchange rate exists")
+                    elif not rate_matches_current(current_rate, payment.exchange_rate, payment.rate_source):
                         raise CheckoutValidationError(
                             f"{payment.currency} exchange rate changed; refresh rates and retry checkout"
                         )
@@ -241,6 +248,10 @@ class InvoiceService:
                     rate_source=payment.rate_source,
                     payment_method=payment.payment_method,
                 ))
+            invoice.rate_overrides = [
+                {"currency": p.currency, "rate": str(p.exchange_rate), "reason": p.override_reason.strip()}
+                for p in payments if p.currency != "USD" and p.override_reason
+            ] or None
             invoice.status = "PAID"
             invoice.completed_at = datetime.now(timezone.utc)
             await self.session.flush()

@@ -90,7 +90,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
     finally { setRatesLoading(false); }
   }
 
-  function updateEntry(key: number, update: Partial<Pick<PaymentDraft, 'currency' | 'paymentMethod' | 'amountApplied'>>) {
+  function updateEntry(key: number, update: Partial<Pick<PaymentDraft, 'currency' | 'paymentMethod' | 'amountApplied' | 'override' | 'overrideRate' | 'overrideReason'>>) {
     setPaymentEntries((entries) => entries.map((entry) => entry.key === key ? { ...entry, ...update } : entry));
     setError(null);
     setNotice(null);
@@ -133,7 +133,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
     setNotice(null);
     try {
       let ratesForSubmission = rateMap;
-      const foreignCurrencies = [...new Set(paymentEntries.map((entry) => entry.currency).filter((currency) => currency !== 'USD'))];
+      const foreignCurrencies = [...new Set(paymentEntries.filter((entry) => !entry.override).map((entry) => entry.currency).filter((currency) => currency !== 'USD'))];
       if (foreignCurrencies.length) {
         const latestRates = await rateService.getCurrentRates();
         ratesForSubmission = Object.fromEntries(latestRates.map((rate) => [rate.currency, { rateToUsd: rate.rateToUsd, source: rate.source }])) as typeof rateMap;
@@ -186,7 +186,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
     finally { setLoading(false); }
   }
 
-  function changeCurrency(key: number, currency: CheckoutCurrency) { updateEntry(key, { currency }); }
+  function changeCurrency(key: number, currency: CheckoutCurrency) { updateEntry(key, { currency, override: false, overrideRate: "", overrideReason: "" }); }
   function changeMethod(key: number, paymentMethod: PaymentMethod) { updateEntry(key, { paymentMethod }); }
 
   return {

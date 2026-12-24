@@ -60,7 +60,7 @@ class ExchangeRateService:
                     currency=payload.currency,
                     rate_to_usd=payload.rate_to_usd,
                     source=payload.source,
-                    pinned=payload.pinned,
+                    pinned=payload.pinned or payload.source == "MANUAL",
                     is_current=True,
                     effective_from=effective_from,
                     effective_to=None,
@@ -74,7 +74,7 @@ class ExchangeRateService:
         """Close the previous interval only when the feed has a new rate date or value."""
         async with self.session.begin():
             current = await self.repository.get_current("EGP", for_update=True)
-            if current and (current.pinned or current.source == "MANUAL"):
+            if current and (current.pinned):
                 return False
             if current and abs(published.rate - current.rate_to_usd) > current.rate_to_usd / 10:
                 if (confirmation is None or confirmation.provider == published.provider

@@ -34,7 +34,7 @@ async def run_due(now: datetime, startup: bool = False) -> None:
         service = ExchangeRateService(session)
         current = await service.repository.get_current("EGP")
         rate_date = current.rate_date if current else None
-        if current and (current.pinned or current.source == "MANUAL"):
+        if current and (current.pinned):
             return
         rows = await session.execute(text("SELECT slot FROM rate_fetch_attempts WHERE banking_date = :day"),
                                      {"day": now.date()})

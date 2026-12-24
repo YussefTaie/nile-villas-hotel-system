@@ -20,6 +20,7 @@ class InvoiceRead(BaseModel):
     updated_at: datetime
     completed_at: datetime | None
     cancelled_at: datetime | None
+    rate_overrides: list[dict] | None = None
 
 
 class InvoiceItemRead(BaseModel):
@@ -63,6 +64,7 @@ class PaymentCreate(BaseModel):
     amount_usd_equivalent: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     rate_source: Literal["MANUAL", "CENTRAL_BANK", "BASE"]
     payment_method: Literal["CASH", "VISA"]
+    override_reason: str | None = Field(default=None, min_length=1, max_length=500)
 
 
 class CheckoutRequest(BaseModel):

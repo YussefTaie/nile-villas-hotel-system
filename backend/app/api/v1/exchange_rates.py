@@ -64,6 +64,19 @@ async def get_current_rate(
     return rate
 
 
+@router.patch("/exchange-rates/{currency}/pin", response_model=ExchangeRateRead)
+async def pin_rate(currency: Currency, pinned: bool,
+                   db: AsyncSession = Depends(get_db)) -> ExchangeRateRead:
+    from app.repositories.exchange_rates import ExchangeRateRepository
+    async with db.begin():
+        current = await ExchangeRateRepository(db).get_current(currency, for_update=True)
+        if current is None:
+            raise HTTPException(status_code=404, detail=f"No current {currency} exchange rate exists")
+        current.pinned = pinned
+        await db.flush()
+        return ExchangeRateRead.model_validate(current)
+
+
 @router.post(
     "/exchange-rates", response_model=ExchangeRateRead,
     status_code=status.HTTP_201_CREATED, tags=["exchange rates"],

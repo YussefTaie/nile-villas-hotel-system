@@ -126,6 +126,7 @@ export function InvoiceReviewCheckoutPage() {
                   ratesLoading={checkout.ratesLoading} eurAvailable={Boolean(checkout.rateMap.EUR)} egpAvailable={Boolean(checkout.rateMap.EGP)} currencyUnavailable={currencyUnavailable}
                   onChangeCurrency={(currency) => checkout.changeCurrency(entry.key, currency)}
                   onChangeMethod={(method) => checkout.changeMethod(entry.key, method)}
+                  onOverride={(update) => checkout.updateEntry(entry.key, update)}
                   onChangeAmount={(amountApplied) => checkout.updateEntry(entry.key, { amountApplied })}
                   onRemove={() => checkout.removeEntry(entry.key)} canRemove={checkout.paymentEntries.length > 1} />;
               })}
@@ -172,13 +173,13 @@ function RateOption({ currency, rateLabel, source, effectiveAt, selected, unavai
   </div>;
 }
 
-function PaymentEntry({ entry, index, rate, equivalent, ratesLoading, eurAvailable, egpAvailable, currencyUnavailable, onChangeCurrency, onChangeMethod, onChangeAmount, onRemove, canRemove }: {
+function PaymentEntry({ entry, index, rate, equivalent, ratesLoading, eurAvailable, egpAvailable, currencyUnavailable, onChangeCurrency, onChangeMethod, onChangeAmount, onOverride, onRemove, canRemove }: {
   entry: PaymentDraft; index: number; rate: { rateToUsd: string; source: string; effectiveFrom: string } | null; equivalent: bigint | null;
   ratesLoading: boolean; eurAvailable: boolean; egpAvailable: boolean; currencyUnavailable: boolean; onChangeCurrency: (currency: CheckoutCurrency) => void;
-  onChangeMethod: (method: PaymentMethod) => void; onChangeAmount: (amount: string) => void; onRemove: () => void; canRemove: boolean;
+  onOverride: (update: Partial<Pick<PaymentDraft, "override" | "overrideRate" | "overrideReason">>) => void; onChangeMethod: (method: PaymentMethod) => void; onChangeAmount: (amount: string) => void; onRemove: () => void; canRemove: boolean;
 }) {
-  const selectedRate = entry.currency === 'USD' ? '1.000000' : rate?.rateToUsd;
-  const selectedSource = entry.currency === 'USD' ? 'BASE' : rate?.source;
+  const selectedRate = entry.currency === 'USD' ? '1.000000' : entry.override ? entry.overrideRate : rate?.rateToUsd;
+  const selectedSource = entry.currency === 'USD' ? 'BASE' : entry.override ? 'MANUAL' : rate?.source;
   return <div className="checkout-payment-entry">
     <div className="checkout-payment-entry__heading"><strong>Payment {index + 1}</strong><button type="button" className="checkout-remove-entry" aria-label={`Remove payment ${index + 1}`} disabled={!canRemove} onClick={onRemove}><Icon name="delete" size={18} /></button></div>
     <label className="checkout-control"><span>Currency</span><select value={entry.currency} onChange={(event) => onChangeCurrency(event.target.value as CheckoutCurrency)}>
@@ -190,6 +191,13 @@ function PaymentEntry({ entry, index, rate, equivalent, ratesLoading, eurAvailab
       <label className="checkout-control"><span>Payment method</span><select value={entry.paymentMethod} onChange={(event) => onChangeMethod(event.target.value as PaymentMethod)}><option value="CASH">CASH</option><option value="VISA">VISA</option></select></label>
       <label className="checkout-control"><span>Amount applied ({entry.currency})</span><input type="text" inputMode="decimal" autoComplete="off" placeholder="0.00" value={entry.amountApplied} onChange={(event) => onChangeAmount(event.target.value)} aria-label={`Amount applied for payment ${index + 1}`} /></label>
     </div>
+    {entry.currency !== 'USD' && <div>
+      <label><input type="checkbox" checked={Boolean(entry.override)} onChange={(event) => onOverride({ override: event.target.checked })} /> Override rate for this invoice</label>
+      {entry.override && <>
+        <label className="checkout-control"><span>Rate per USD</span><input inputMode="decimal" value={entry.overrideRate ?? ''} onChange={(event) => onOverride({ overrideRate: event.target.value })} /></label>
+        <label className="checkout-control"><span>Override reason</span><input maxLength={500} value={entry.overrideReason ?? ''} onChange={(event) => onOverride({ overrideReason: event.target.value })} /></label>
+      </>}
+    </div>}
     <div className="checkout-payment-entry__conversion"><span>{currencyUnavailable ? 'Current exchange rate unavailable' : `Rate ${selectedRate ?? '—'} · ${selectedSource ?? '—'}`}</span><strong>USD equivalent: {equivalent === null ? '—' : formatMinor(equivalent)}</strong></div>
     {rate?.effectiveFrom && <small className="checkout-payment-entry__effective">Rate effective {formatOperationalDateTime(rate.effectiveFrom)} {getReportingTimezone()}</small>}
   </div>;
