@@ -90,7 +90,7 @@ export function InvoiceReviewCheckoutPage() {
           {invoice.status === 'PAID' && checkout.payments.length > 0 && <Card className="checkout-recorded-card">
             <div className="checkout-section-heading"><h2>Recorded Payments</h2><span>Saved by the backend</span></div>
             <div className="checkout-recorded-list">{checkout.payments.map((payment) => <div className="checkout-recorded-row" key={payment.id}>
-              <div><strong>{payment.currency} · {payment.paymentMethod}</strong><span>Rate {payment.exchangeRate} · {payment.rateSource}</span></div>
+              <div><strong>{payment.currency} · {payment.paymentMethod}</strong><span>Rate {payment.exchangeRate} · {payment.rateProvider === 'OPEN_ER_API' ? <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a> : payment.rateSource}</span></div>
               <div><strong>{currencyInfo[payment.currency].sign}{payment.amountApplied}</strong><span>{formatUsd(payment.amountUsdEquivalent)}</span></div>
             </div>)}</div>
           </Card>}

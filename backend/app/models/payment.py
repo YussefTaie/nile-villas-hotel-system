@@ -33,6 +33,7 @@ class Payment(Base):
     amount_applied: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     exchange_rate: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     amount_usd_equivalent: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    rate_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     rate_source: Mapped[str] = mapped_column(String(20), nullable=False)
     payment_method: Mapped[str] = mapped_column(String(10), nullable=False)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False, server_default=func.clock_timestamp())

@@ -84,6 +84,7 @@ class PaymentRead(BaseModel):
     amount_applied: Decimal
     exchange_rate: Decimal
     amount_usd_equivalent: Decimal
+    rate_provider: str | None = None
     rate_source: Literal["MANUAL", "CENTRAL_BANK", "BASE"]
     payment_method: Literal["CASH", "VISA"]
     created_at: datetime

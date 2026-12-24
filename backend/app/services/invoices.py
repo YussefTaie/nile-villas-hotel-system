@@ -269,6 +269,8 @@ class InvoiceService:
                     exchange_rate=payment.exchange_rate,
                     amount_usd_equivalent=equivalent,
                     rate_source=payment.rate_source,
+                    rate_provider=("BASE" if payment.currency == "USD" else "MANUAL" if payment.override_reason is not None
+                                   else getattr(locked_rates.get(payment.currency), "provider", None) or payment.rate_source),
                     payment_method=payment.payment_method,
                 ))
             invoice.rate_overrides = [

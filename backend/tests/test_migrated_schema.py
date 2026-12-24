@@ -3,7 +3,7 @@ from sqlalchemy import text
 
 async def test_migrated_schema_contains_database_objects(db_session):
     revision = await db_session.scalar(text("SELECT version_num FROM alembic_version"))
-    assert revision == "e63c905a127b"
+    assert revision == "f74a106bc238"
     columns = set((await db_session.execute(text("""
         SELECT column_name FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'exchange_rates'

@@ -36,6 +36,7 @@ export interface InvoicePayment {
   exchangeRate: string;
   amountUsdEquivalent: string;
   rateSource: FinancialRateSource;
+  rateProvider?: string | null;
   paymentMethod: PaymentMethod;
   createdAt: string;
 }

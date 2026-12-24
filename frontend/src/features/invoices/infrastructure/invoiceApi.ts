@@ -24,7 +24,7 @@ interface InvoicePageResponse {
 interface PaymentResponse {
   id: number; invoice_id: number; currency: InvoicePayment['currency']; amount_applied: string;
   exchange_rate: string; amount_usd_equivalent: string; rate_source: InvoicePayment['rateSource'];
-  payment_method: InvoicePayment['paymentMethod']; created_at: string;
+  payment_method: InvoicePayment['paymentMethod']; created_at: string; rate_provider?: string | null;
 }
 
 function mapInvoice(value: InvoiceResponse) {
@@ -67,7 +67,7 @@ export const invoiceApi: InvoiceRepository = {
     return payments.map((payment) => ({
       id: payment.id, invoiceId: payment.invoice_id, currency: payment.currency,
       amountApplied: payment.amount_applied, exchangeRate: payment.exchange_rate,
-      amountUsdEquivalent: payment.amount_usd_equivalent, rateSource: payment.rate_source,
+      amountUsdEquivalent: payment.amount_usd_equivalent, rateSource: payment.rate_source, rateProvider: payment.rate_provider,
       paymentMethod: payment.payment_method, createdAt: payment.created_at,
     }));
   },
