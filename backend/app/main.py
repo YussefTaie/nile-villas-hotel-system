@@ -22,6 +22,7 @@ from app.core.config import settings
 from app.db.session import engine
 from app.db.schema_revision import wait_for_schema
 from app.frontend import serve_frontend
+from app.services.rate_schedule import rate_scheduler
 
 
 logger = logging.getLogger("app.main")
@@ -54,6 +55,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     configure_logging()
     # ── Startup ──────────────────────────────────────────────────────────
     recovery = None
+    scheduler = None
     try:
         _app.state.schema_status = await wait_for_schema()
         if _app.state.schema_status.skipped:
@@ -63,8 +65,18 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         else:
             logger.warning("Starting in degraded mode. %s", _app.state.schema_status.message)
             recovery = asyncio.create_task(recover_database(_app))
+        if settings.RATE_SCHEDULE_ENABLED:
+            async def schedule_when_ready():
+                if recovery is not None:
+                    await recovery
+                await rate_scheduler()
+            scheduler = asyncio.create_task(schedule_when_ready())
         yield
     finally:
+        if scheduler is not None:
+            scheduler.cancel()
+            with suppress(asyncio.CancelledError):
+                await scheduler
         if recovery is not None:
             recovery.cancel()
             with suppress(asyncio.CancelledError):
