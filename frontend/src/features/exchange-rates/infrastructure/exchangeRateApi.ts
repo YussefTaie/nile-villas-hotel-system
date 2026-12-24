@@ -11,6 +11,12 @@ interface ExchangeRateResponse {
   effective_from: string;
   effective_to: string | null;
   created_at: string;
+  rate_date?: string | null;
+  fetched_at?: string | null;
+  provider?: string | null;
+  pinned?: boolean;
+  age_banking_days?: number | null;
+  stale?: boolean;
 }
 
 interface ExchangeRatePageResponse {
@@ -30,6 +36,8 @@ function mapRate(rate: ExchangeRateResponse): ExchangeRate {
     effectiveFrom: rate.effective_from,
     effectiveTo: rate.effective_to,
     createdAt: rate.created_at,
+    rateDate: rate.rate_date, fetchedAt: rate.fetched_at, provider: rate.provider,
+    pinned: rate.pinned, ageBankingDays: rate.age_banking_days, stale: rate.stale,
   };
 }
 

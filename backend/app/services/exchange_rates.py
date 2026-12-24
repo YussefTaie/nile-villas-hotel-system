@@ -11,6 +11,10 @@ from app.repositories.exchange_rates import ExchangeRateRepository
 from app.schemas.exchange_rates import ExchangeRateCreate
 
 
+class RateSanityError(Exception):
+    pass
+
+
 class ExchangeRateConflict(Exception):
     pass
 
@@ -66,12 +70,16 @@ class ExchangeRateService:
             await self.session.rollback()
             raise ExchangeRateConflict("A current rate already exists for this currency") from exc
 
-    async def store_published_rate(self, published, fetched_at: datetime) -> bool:
+    async def store_published_rate(self, published, fetched_at: datetime, confirmation=None) -> bool:
         """Close the previous interval only when the feed has a new rate date or value."""
         async with self.session.begin():
             current = await self.repository.get_current("EGP", for_update=True)
             if current and (current.pinned or current.source == "MANUAL"):
                 return False
+            if current and abs(published.rate - current.rate_to_usd) > current.rate_to_usd / 10:
+                if (confirmation is None or confirmation.provider == published.provider
+                    or abs(confirmation.rate - published.rate) > published.rate / 10):
+                    raise RateSanityError("Exchange-rate change exceeds 10%; second provider did not confirm it")
             if current and current.rate_date and published.rate_date < current.rate_date:
                 return False
             if current and current.rate_date == published.rate_date and current.rate_to_usd == published.rate:

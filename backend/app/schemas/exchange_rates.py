@@ -4,7 +4,9 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+from zoneinfo import ZoneInfo
+from app.services.banking_days import banking_age
 
 
 class ExchangeRateCreate(BaseModel):
@@ -30,6 +32,17 @@ class ExchangeRateRead(BaseModel):
     fetched_at: datetime | None = None
     provider: str | None = None
     pinned: bool = False
+
+    @computed_field
+    @property
+    def age_banking_days(self) -> int | None:
+        return banking_age(self.rate_date, datetime.now(ZoneInfo("Africa/Cairo")).date())
+
+    @computed_field
+    @property
+    def stale(self) -> bool:
+        age = self.age_banking_days
+        return age is not None and age > 4
 
 
 class ExchangeRatePage(BaseModel):

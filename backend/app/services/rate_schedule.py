@@ -9,21 +9,12 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.db.session import async_session_factory
-from app.services.exchange_rates import ExchangeRateService
+from app.services.exchange_rates import ExchangeRateService, RateSanityError
+from app.services.banking_days import banking_age
 from app.services.rate_providers import RateClient, RateProviderError
 
 CAIRO = ZoneInfo("Africa/Cairo")
 log = logging.getLogger(__name__)
-
-
-def banking_age(start: date | None, today: date) -> int | None:
-    if start is None:
-        return None
-    if start >= today:
-        return 0
-    weeks, days = divmod((today - start).days, 7)
-    return weeks * 5 + sum((start + timedelta(days=i)).weekday() not in (4, 5)
-                           for i in range(1, days + 1))
 
 
 def due_slot(now: datetime, rate_date: date | None, attempts: set[str], startup: bool) -> str | None:
@@ -61,9 +52,17 @@ async def run_due(now: datetime, startup: bool = False) -> None:
         message = None
         status = "OK"
         try:
-            published = await RateClient().fetch()
-            await service.store_published_rate(published, datetime.now(CAIRO))
-        except RateProviderError as exc:
+            client = RateClient()
+            published = await client.fetch()
+            confirmation = None
+            if current and abs(published.rate - current.rate_to_usd) > current.rate_to_usd / 10:
+                if published.provider == "CBE":
+                    try:
+                        confirmation = await client.fallback()
+                    except RateProviderError:
+                        pass
+            await service.store_published_rate(published, datetime.now(CAIRO), confirmation)
+        except (RateProviderError, RateSanityError) as exc:
             status, message = "FAILED", str(exc)
             log.warning("%s; retaining stored EGP rate", message)
         except Exception:

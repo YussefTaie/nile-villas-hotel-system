@@ -37,6 +37,9 @@ function RateCard({ currency, rate }: { currency: Currency; rate?: ExchangeRate 
       <div className="exchange-current-card__rate">{rate ? displayRate(rate.rateToUsd) : '—'} <small>{currency} per 1 USD</small></div>
       <div className="exchange-current-card__meta">
         <span>Source</span><strong>{rate?.source ?? 'Not set'}</strong>
+        <span>Rate date</span><strong>{rate?.rateDate ?? 'Unknown'}</strong>
+        <span>Age</span><strong>{rate?.ageBankingDays == null ? 'Unknown' : `${rate.ageBankingDays} banking days`}{rate?.stale && ' · Stale'}</strong>
+        {rate?.provider === 'OPEN_ER_API' && <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>}
         <span>Effective from</span><strong>{rate ? formatDate(rate.effectiveFrom) : '—'}</strong>
       </div>
     </Card>

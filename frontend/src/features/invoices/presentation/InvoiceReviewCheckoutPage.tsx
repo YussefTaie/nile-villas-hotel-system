@@ -107,7 +107,7 @@ export function InvoiceReviewCheckoutPage() {
               <RateOption currency="USD" rateLabel="1.000000" source="BASE" effectiveAt={null} selected={checkout.paymentEntries.some((entry) => entry.currency === 'USD')} />
               {(['EUR', 'EGP'] as const).map((currency) => {
                 const rate = currentRates.get(currency);
-                return <RateOption key={currency} currency={currency} rateLabel={rate?.rateToUsd ?? null} source={rate?.source ?? null} effectiveAt={rate?.effectiveFrom ?? null} selected={checkout.paymentEntries.some((entry) => entry.currency === currency)} unavailable={!rate} />;
+                return <RateOption key={currency} currency={currency} rateLabel={rate?.rateToUsd ?? null} source={rate?.source ?? null} effectiveAt={rate?.effectiveFrom ?? null} rateDate={rate?.rateDate} age={rate?.ageBankingDays} stale={rate?.stale} provider={rate?.provider} selected={checkout.paymentEntries.some((entry) => entry.currency === currency)} unavailable={!rate} />;
               })}
             </div>
             {checkout.ratesLoading && <div className="checkout-rate-status"><LoadingState label="Loading current exchange rates…" /></div>}
@@ -158,13 +158,16 @@ export function InvoiceReviewCheckoutPage() {
   );
 }
 
-function RateOption({ currency, rateLabel, source, effectiveAt, selected, unavailable = false }: {
+function RateOption({ currency, rateLabel, source, effectiveAt, selected, unavailable = false, rateDate, age, stale, provider }: {
+  rateDate?: string | null; age?: number | null; stale?: boolean; provider?: string | null;
   currency: CheckoutCurrency; rateLabel: string | null; source: string | null; effectiveAt: string | null; selected: boolean; unavailable?: boolean;
 }) {
   const info = currencyInfo[currency];
   return <div className={`checkout-rate-option${selected ? ' checkout-rate-option--selected' : ''}${unavailable ? ' checkout-rate-option--disabled' : ''}`} aria-label={`${currency} ${unavailable ? 'unavailable' : selected ? 'selected' : 'available'}`}>
     <span className="checkout-rate-dot" aria-hidden="true">{selected ? '●' : unavailable ? '○' : '◯'}</span>
     <div className="checkout-rate-option__copy"><strong>{currency} ({info.sign}) <small>{info.name}</small></strong><span>{unavailable ? 'No current rate configured' : `Rate: ${rateLabel} ${currency} per 1 USD · ${source}`}</span>{effectiveAt && <time dateTime={effectiveAt}>Effective {formatOperationalDateTime(effectiveAt)} {getReportingTimezone()}</time>}</div>
+    {rateDate && <span>{rateDate} · {age ?? 0} banking days{stale && ' · Stale'}</span>}
+    {provider === 'OPEN_ER_API' && <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>}
     <strong className="checkout-rate-option__rate">{unavailable ? 'Unavailable' : rateLabel}</strong>
   </div>;
 }

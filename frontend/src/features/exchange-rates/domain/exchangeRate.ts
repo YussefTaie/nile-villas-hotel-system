@@ -10,6 +10,12 @@ export interface ExchangeRate {
   effectiveFrom: string;
   effectiveTo: string | null;
   createdAt: string;
+  rateDate?: string | null;
+  fetchedAt?: string | null;
+  provider?: string | null;
+  pinned?: boolean;
+  ageBankingDays?: number | null;
+  stale?: boolean;
 }
 
 export interface ExchangeRatePage {
