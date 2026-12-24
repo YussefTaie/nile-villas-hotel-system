@@ -77,6 +77,21 @@ async def run_due(now: datetime, startup: bool = False) -> None:
         await session.commit()
 
 
+async def reconcile_attempts(session) -> int:
+    result = await session.execute(text("""
+        UPDATE rate_fetch_attempts SET status = 'FAILED',
+            message = 'Application stopped before the rate fetch completed'
+        WHERE status = 'RUNNING'
+    """))
+    return result.rowcount
+
+
+async def reconcile_on_startup() -> None:
+    async with async_session_factory() as session:
+        async with session.begin():
+            await reconcile_attempts(session)
+
+
 async def rate_scheduler() -> None:
     startup = True
     while True:

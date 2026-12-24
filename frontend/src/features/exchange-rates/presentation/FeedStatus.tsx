@@ -2,15 +2,19 @@ import { useEffect, useState } from 'react';
 import { request } from '../../../shared/api/apiClient';
 
 export function FeedStatus() {
-  const [failure, setFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState<{ status: string; message: string | null; banking_date: string; slot: string } | null>(null);
   useEffect(() => {
     let active = true;
-    void request<{ last_attempt: { status: string; message: string | null } | null }>('/exchange-rates/feed-status')
+    void request<{ last_attempt: { status: string; message: string | null; banking_date: string; slot: string } | null }>('/exchange-rates/feed-status')
       .then((result) => {
-        if (active) setFailure(result.last_attempt?.status === 'FAILED'
-          ? result.last_attempt.message ?? 'Exchange-rate update failed' : null);
+        if (active) setAttempt(result.last_attempt);
       }).catch(() => { /* Stored rates remain available independently. */ });
     return () => { active = false; };
   }, []);
-  return failure ? <p role="alert">{failure}. The last stored rate remains available.</p> : null;
+  if (!attempt) return null;
+  return <p role={attempt.status === 'FAILED' ? 'alert' : 'status'}>
+    Last rate update {attempt.banking_date} ({attempt.slot}) · {attempt.status}
+    {attempt.message && ` · ${attempt.message}`}
+    {attempt.status === 'FAILED' && ' · The last stored rate remains available.'}
+  </p>;
 }
