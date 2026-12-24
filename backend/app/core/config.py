@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     )
 
     # ── General ──────────────────────────────────────────────────────────
+    PORT: int = Field(default=8000, ge=1, le=65535)
     PROJECT_NAME: str = "Nile Villas System"
     API_V1_PREFIX: str = "/api/v1"
     REPORTING_TIMEZONE: str = "Africa/Cairo"
@@ -59,6 +60,16 @@ class Settings(BaseSettings):
 
     # ── Security ─────────────────────────────────────────────────────────
     SECRET_KEY: str
+
+
+def parse_port(value: str | int) -> int:
+    try:
+        port = int(value)
+        if not 1 <= port <= 65535:
+            raise ValueError
+        return port
+    except (ValueError, TypeError):
+        raise ValueError("PORT must be an integer between 1 and 65535") from None
 
 
 def load_settings() -> Settings:

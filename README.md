@@ -228,13 +228,18 @@ banking days are marked stale. The app records fetch attempts across restarts.
 
 Configure RATE_PRIMARY_URL, RATE_FALLBACK_URL, RATE_TIMEOUT_SECONDS,
 RATE_SCHEDULE_ENABLED, RATE_FETCH_HOUR and RATE_RETRY_HOUR in backend/.env.
-Set RATE_SCHEDULE_ENABLED=false to disable automatic updates. Manual rates
-are pinned by default. Explicitly resume automatic updates in Settings to
-release a pin. Invoice overrides require a reason and are recorded with the
-invoice.
+Set RATE_SCHEDULE_ENABLED=false to disable automatic updates. Existing manual
+rates are unpinned by the corrective migration. Use the pin control on the
+Exchange Rates page to pin a rate or resume automatic updates. Newly entered
+manual rates are pinned by default. Invoice overrides require a reason.
+Changes exceeding 10% require explicit confirmation and an operator name.
+Stale rates require confirmation at checkout. Confirmations are recorded
+with the invoice.
 
 Without internet, the app retains the last stored rate and displays the
 failure. Checkout reads stored rates and remains available, including USD
 payments when no foreign rate has been configured. Large changes exceeding
 10% require independent provider confirmation. Rates retain up to six decimal
 places and converted amounts round to two decimals.
+
+PORT must be an integer from 1 to 65535. The default is 8000.

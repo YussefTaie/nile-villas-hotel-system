@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
 from app.api.v1.router import health_check, router as v1_router
-from app.core.config import settings
+from app.core.config import settings, parse_port
 from app.db.session import engine
 from app.db.schema_revision import wait_for_schema
 from app.frontend import serve_frontend
@@ -149,7 +149,11 @@ def run_server(port: int | None = None) -> None:
     import uvicorn
 
     host = os.environ.get("HOST", "127.0.0.1")
-    server_port = port if port is not None else int(os.environ.get("PORT", "8000"))
+    try:
+        server_port = parse_port(port if port is not None else os.environ.get("PORT", settings.PORT))
+    except ValueError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=server_port))
     asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)
 
