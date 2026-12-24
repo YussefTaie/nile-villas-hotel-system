@@ -90,7 +90,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
     finally { setRatesLoading(false); }
   }
 
-  function updateEntry(key: number, update: Partial<Pick<PaymentDraft, 'currency' | 'paymentMethod' | 'amountApplied' | 'override' | 'overrideRate' | 'overrideReason'>>) {
+  function updateEntry(key: number, update: Partial<Pick<PaymentDraft, 'currency' | 'paymentMethod' | 'amountApplied' | 'override' | 'overrideRate' | 'overrideReason' | 'overrideConfirmed' | 'confirmedBy'>>) {
     setPaymentEntries((entries) => entries.map((entry) => entry.key === key ? { ...entry, ...update } : entry));
     setError(null);
     setNotice(null);
@@ -186,7 +186,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
     finally { setLoading(false); }
   }
 
-  function changeCurrency(key: number, currency: CheckoutCurrency) { updateEntry(key, { currency, override: false, overrideRate: "", overrideReason: "" }); }
+  function changeCurrency(key: number, currency: CheckoutCurrency) { updateEntry(key, { currency, override: false, overrideRate: "", overrideReason: "", overrideConfirmed: false, confirmedBy: "" }); }
   function changeMethod(key: number, paymentMethod: PaymentMethod) { updateEntry(key, { paymentMethod }); }
 
   return {

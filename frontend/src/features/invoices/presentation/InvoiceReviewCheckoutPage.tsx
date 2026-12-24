@@ -176,7 +176,7 @@ function RateOption({ currency, rateLabel, source, effectiveAt, selected, unavai
 function PaymentEntry({ entry, index, rate, equivalent, ratesLoading, eurAvailable, egpAvailable, currencyUnavailable, onChangeCurrency, onChangeMethod, onChangeAmount, onOverride, onRemove, canRemove }: {
   entry: PaymentDraft; index: number; rate: { rateToUsd: string; source: string; effectiveFrom: string } | null; equivalent: bigint | null;
   ratesLoading: boolean; eurAvailable: boolean; egpAvailable: boolean; currencyUnavailable: boolean; onChangeCurrency: (currency: CheckoutCurrency) => void;
-  onOverride: (update: Partial<Pick<PaymentDraft, "override" | "overrideRate" | "overrideReason">>) => void; onChangeMethod: (method: PaymentMethod) => void; onChangeAmount: (amount: string) => void; onRemove: () => void; canRemove: boolean;
+  onOverride: (update: Partial<Pick<PaymentDraft, "override" | "overrideRate" | "overrideReason" | "overrideConfirmed" | "confirmedBy">>) => void; onChangeMethod: (method: PaymentMethod) => void; onChangeAmount: (amount: string) => void; onRemove: () => void; canRemove: boolean;
 }) {
   const selectedRate = entry.currency === 'USD' ? '1.000000' : entry.override ? entry.overrideRate : rate?.rateToUsd;
   const selectedSource = entry.currency === 'USD' ? 'BASE' : entry.override ? 'MANUAL' : rate?.source;
@@ -196,6 +196,8 @@ function PaymentEntry({ entry, index, rate, equivalent, ratesLoading, eurAvailab
       {entry.override && <>
         <label className="checkout-control"><span>Rate per USD</span><input inputMode="decimal" value={entry.overrideRate ?? ''} onChange={(event) => onOverride({ overrideRate: event.target.value })} /></label>
         <label className="checkout-control"><span>Override reason</span><input maxLength={500} value={entry.overrideReason ?? ''} onChange={(event) => onOverride({ overrideReason: event.target.value })} /></label>
+        <label><input type="checkbox" checked={Boolean(entry.overrideConfirmed)} onChange={(event) => onOverride({ overrideConfirmed: event.target.checked })} /> I confirm this override, including any change over 10%</label>
+        {entry.overrideConfirmed && <label className="checkout-control"><span>Confirming operator name</span><input maxLength={100} value={entry.confirmedBy ?? ''} onChange={(event) => onOverride({ confirmedBy: event.target.value })} /></label>}
       </>}
     </div>}
     <div className="checkout-payment-entry__conversion"><span>{currencyUnavailable ? 'Current exchange rate unavailable' : `Rate ${selectedRate ?? '—'} · ${selectedSource ?? '—'}`}</span><strong>USD equivalent: {equivalent === null ? '—' : formatMinor(equivalent)}</strong></div>

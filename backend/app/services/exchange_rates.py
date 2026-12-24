@@ -19,6 +19,10 @@ class ExchangeRateConflict(Exception):
     pass
 
 
+def exceeds_rate_band(rate: Decimal, reference: Decimal) -> bool:
+    return abs(rate - reference) > reference / 10
+
+
 def rate_matches_current(current: ExchangeRate | None, rate: Decimal, source: str) -> bool:
     return current is not None and current.rate_to_usd == rate and current.source == source
 
@@ -76,7 +80,7 @@ class ExchangeRateService:
             current = await self.repository.get_current("EGP", for_update=True)
             if current and (current.pinned):
                 return False
-            if current and abs(published.rate - current.rate_to_usd) > current.rate_to_usd / 10:
+            if current and exceeds_rate_band(published.rate, current.rate_to_usd):
                 if (confirmation is None or confirmation.provider == published.provider
                     or abs(confirmation.rate - published.rate) > published.rate / 10):
                     raise RateSanityError("Exchange-rate change exceeds 10%; second provider did not confirm it")

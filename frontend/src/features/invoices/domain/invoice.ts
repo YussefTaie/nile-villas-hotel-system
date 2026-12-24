@@ -9,6 +9,7 @@ export interface Invoice {
   updatedAt: string;
   completedAt: string | null;
   cancelledAt: string | null;
+  rateOverrides?: Array<{ currency: string; rate: string; reason: string; confirmed_by?: string; confirmed_at?: string }> | null;
 }
 
 export interface InvoiceItem {
@@ -77,6 +78,8 @@ export interface PaymentDraft {
   override?: boolean;
   overrideRate?: string;
   overrideReason?: string;
+  overrideConfirmed?: boolean;
+  confirmedBy?: string;
 }
 
 export interface CheckoutPaymentInput {
@@ -87,6 +90,8 @@ export interface CheckoutPaymentInput {
   rate_source: 'MANUAL' | 'CENTRAL_BANK' | 'BASE';
   payment_method: PaymentMethod;
   override_reason?: string;
+  override_confirmed?: boolean;
+  confirmed_by?: string;
 }
 
 /** Formats API Decimal strings without converting financial values to floating point. */
@@ -147,7 +152,7 @@ export function quotePayments(
   rates: Partial<Record<'EUR' | 'EGP', { rateToUsd: string; source: string }>>,
 ): PaymentQuote {
   const invalidOverride = drafts.some((draft) => draft.currency !== 'USD' && draft.override &&
-    (!draft.overrideReason?.trim() || !draft.overrideRate || (decimalToMinor(draft.overrideRate, 6, 18) ?? 0n) <= 0n));
+    (!draft.overrideReason?.trim() || (draft.overrideConfirmed && !draft.confirmedBy?.trim()) || !draft.overrideRate || (decimalToMinor(draft.overrideRate, 6, 18) ?? 0n) <= 0n));
   if (invalidOverride) return { drafts, equivalents: [], totalEquivalentCents: 0n, remainingCents: 0n, valid: false, error: 'Enter a valid override rate and reason.' };
   const invoiceCents = decimalToMinor(invoiceTotalUsd, 2);
   if (invoiceCents === null) return { drafts, equivalents: [], totalEquivalentCents: 0n, remainingCents: 0n, valid: false, error: 'The invoice total has an invalid amount.' };
@@ -196,7 +201,7 @@ export function buildCheckoutPayments(
       exchange_rate: rate,
       amount_usd_equivalent: `${equivalent / 100n}.${String(equivalent % 100n).padStart(2, '0')}`,
       rate_source: draft.currency === 'USD' ? 'BASE' : draft.override ? 'MANUAL' : rates[draft.currency]!.source as 'MANUAL' | 'CENTRAL_BANK',
-      ...(draft.currency !== 'USD' && draft.override ? { override_reason: draft.overrideReason?.trim() } : {}),
+      ...(draft.currency !== 'USD' && draft.override ? { override_reason: draft.overrideReason?.trim(), ...(draft.overrideConfirmed ? { override_confirmed: true, confirmed_by: draft.confirmedBy?.trim() } : {}) } : {}),
       payment_method: draft.paymentMethod,
     };
   });

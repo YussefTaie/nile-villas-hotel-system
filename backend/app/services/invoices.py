@@ -10,7 +10,7 @@ from app.models.product import Product
 from app.models.payment import Payment
 from app.repositories.invoices import InvoiceRepository
 from app.schemas.invoices import InvoiceStatus, PaymentCreate
-from app.services.exchange_rates import rate_matches_current
+from app.services.exchange_rates import exceeds_rate_band, rate_matches_current
 from app.services.currency_conversion import converted_usd
 from app.services.idempotency import find_creation
 
@@ -196,6 +196,11 @@ class InvoiceService:
                     if payment.override_reason is not None:
                         if payment.rate_source != "MANUAL" or not payment.override_reason.strip():
                             raise CheckoutValidationError("A manual override requires a reason")
+                        if payment.override_confirmed and not (payment.confirmed_by or "").strip():
+                            raise CheckoutValidationError("Enter the confirming operator name")
+                        if current_rate and exceeds_rate_band(payment.exchange_rate, current_rate.rate_to_usd):
+                            if not payment.override_confirmed or not (payment.confirmed_by or "").strip():
+                                raise CheckoutValidationError("Rate exceeds the 10% band; explicit confirmation and operator name required")
                     elif current_rate is None:
                         raise CheckoutValidationError(f"No current {payment.currency} exchange rate exists")
                     elif not rate_matches_current(current_rate, payment.exchange_rate, payment.rate_source):
@@ -248,7 +253,9 @@ class InvoiceService:
                     payment_method=payment.payment_method,
                 ))
             invoice.rate_overrides = [
-                {"currency": p.currency, "rate": str(p.exchange_rate), "reason": p.override_reason.strip()}
+                {"currency": p.currency, "rate": str(p.exchange_rate), "reason": p.override_reason.strip(),
+                 **({"confirmed_by": p.confirmed_by.strip(), "confirmed_at": datetime.now(timezone.utc).isoformat()}
+                    if p.override_confirmed and p.confirmed_by else {})}
                 for p in payments if p.currency != "USD" and p.override_reason
             ] or None
             invoice.status = "PAID"

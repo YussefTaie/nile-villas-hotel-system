@@ -14,6 +14,7 @@ export function InvoicePrintDocument({ invoice, payments, mode, className = '' }
     <table className="invoice-print__items"><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>{invoice.items.map((item) => <tr key={item.id}><td>{item.productNameSnapshot}</td><td>{item.quantity}</td><td>{formatUsd(item.lineTotalUsd)}</td></tr>)}</tbody></table>
     <div className="invoice-print__total"><span>Total USD</span><strong>{formatUsd(invoice.totalAmountUsd)}</strong></div>
     {mode === 'receipt' && <section className="invoice-print__payments"><h3>Payment</h3>{payments.map((payment) => <div key={payment.id}><span>{money(payment.amountApplied, payment.currency)} · {payment.paymentMethod} · rate {payment.exchangeRate}</span><strong>{formatUsd(payment.amountUsdEquivalent)}</strong></div>)}</section>}
+    {invoice.rateOverrides?.map((override, index) => <p key={index}>Rate override {override.currency} {override.rate} per USD · {override.reason}{override.confirmed_by && ` · Confirmed by ${override.confirmed_by} at ${override.confirmed_at}`}</p>)}
     <footer>Thank you for staying with us.</footer>
   </article>;
 }

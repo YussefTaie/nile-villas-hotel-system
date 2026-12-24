@@ -65,6 +65,8 @@ class PaymentCreate(BaseModel):
     rate_source: Literal["MANUAL", "CENTRAL_BANK", "BASE"]
     payment_method: Literal["CASH", "VISA"]
     override_reason: str | None = Field(default=None, min_length=1, max_length=500)
+    override_confirmed: bool = False
+    confirmed_by: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class CheckoutRequest(BaseModel):
