@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from app.core.config import settings
 from app.db.session import async_session_factory
-from app.services.exchange_rates import ExchangeRateService, RateSanityError
+from app.services.exchange_rates import ExchangeRateService, RateSanityError, exceeds_rate_band
 from app.services.banking_days import banking_age
 from app.services.rate_providers import RateClient, RateProviderError
 
@@ -55,7 +55,8 @@ async def run_due(now: datetime, startup: bool = False) -> None:
             client = RateClient()
             published = await client.fetch()
             confirmation = None
-            if current and abs(published.rate - current.rate_to_usd) > current.rate_to_usd / 10:
+            if (current and (current.rate_date is None or published.rate_date >= current.rate_date)
+                and exceeds_rate_band(published.rate, current.rate_to_usd)):
                 if published.provider == "CBE":
                     try:
                         confirmation = await client.fallback()

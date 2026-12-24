@@ -83,12 +83,12 @@ class ExchangeRateService:
             current = await self.repository.get_current("EGP", for_update=True)
             if current and (current.pinned):
                 return False
+            if current and current.rate_date and published.rate_date < current.rate_date:
+                return False
             if current and exceeds_rate_band(published.rate, current.rate_to_usd):
                 if (confirmation is None or confirmation.provider == published.provider
                     or abs(confirmation.rate - published.rate) > published.rate / 10):
                     raise RateSanityError("Exchange-rate change exceeds 10%; second provider did not confirm it")
-            if current and current.rate_date and published.rate_date < current.rate_date:
-                return False
             if current and current.rate_date == published.rate_date and current.rate_to_usd == published.rate:
                 return False
             if current:
