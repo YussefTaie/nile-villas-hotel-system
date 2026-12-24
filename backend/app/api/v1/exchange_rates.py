@@ -24,6 +24,17 @@ async def _run(operation):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
+@router.get("/exchange-rates/feed-status", tags=["exchange rates"])
+async def feed_status(db: AsyncSession = Depends(get_db)) -> dict:
+    from sqlalchemy import text
+    from app.core.config import settings
+    row = (await db.execute(text("""
+        SELECT banking_date, slot, status, message FROM rate_fetch_attempts
+        ORDER BY banking_date DESC, CASE WHEN slot = 'retry' THEN 1 ELSE 0 END DESC LIMIT 1
+    """))).mappings().first()
+    return {"enabled": settings.RATE_SCHEDULE_ENABLED, "last_attempt": dict(row) if row else None}
+
+
 @router.get("/exchange-rates/current", response_model=list[ExchangeRateRead], tags=["exchange rates"])
 async def get_current_rates(
     service: ExchangeRateService = Depends(get_exchange_rate_service),

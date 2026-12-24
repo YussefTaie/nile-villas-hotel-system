@@ -1,3 +1,4 @@
+import { FeedStatus } from './FeedStatus';
 import { useState } from 'react';
 import { Button } from '../../../shared/ui/Button';
 import { Card } from '../../../shared/ui/Card';
@@ -107,6 +108,7 @@ export function ExchangeRatesPage() {
         actions={<Button variant="primary" onClick={openAddDialog}><Icon name="add" /> Add New Rate</Button>}
       />
 
+      <FeedStatus />
       <div className="exchange-content">
         <Card className="exchange-base-card">
           <div className="exchange-section-heading">

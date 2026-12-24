@@ -1,3 +1,4 @@
+import { FeedStatus } from '../../exchange-rates/presentation/FeedStatus';
 import { useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '../../../shared/ui/AsyncState';
@@ -60,6 +61,7 @@ export function InvoiceReviewCheckoutPage() {
       {checkout.notice && <p className="checkout-message checkout-message--success" role="status">{checkout.notice}</p>}
       {checkout.error && <p className="checkout-message checkout-message--error" role="alert">{checkout.error} {checkout.checkoutConfirmed && <Button variant="quiet" onClick={() => void checkout.reload()}>Reload details</Button>}</p>}
 
+      <FeedStatus />
       <div className="checkout-layout">
         <section className="checkout-review-column" aria-label="Invoice review">
           <Card className="checkout-breakdown-card">
