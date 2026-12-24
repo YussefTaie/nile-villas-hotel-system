@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     HOST: str = "127.0.0.1"
     OPERATOR_USERNAME: str = "operator"
     OPERATOR_PASSWORD: str = Field(default="", repr=False)
+    ALLOW_NO_AUTH: bool = False
     SESSION_COOKIE_NAME: str = "nile_villas_session"
     SESSION_TTL_SECONDS: int = Field(default=12 * 60 * 60, ge=60, le=7 * 24 * 60 * 60)
 
@@ -75,8 +76,8 @@ class Settings(BaseSettings):
         return cleaned
 
     @model_validator(mode="after")
-    def validate_non_loopback_auth(self) -> "Settings":
-        validate_operator_password_for_host(self.HOST, self.OPERATOR_PASSWORD)
+    def validate_auth_configuration(self) -> "Settings":
+        validate_operator_password(self.OPERATOR_PASSWORD, self.ALLOW_NO_AUTH)
         return self
 
 
@@ -90,9 +91,17 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
-def validate_operator_password_for_host(host: str, password: str) -> None:
-    if not is_loopback_host(host) and not password.strip():
-        raise ValueError("OPERATOR_PASSWORD must be set when HOST is not a loopback address")
+def validate_operator_password(password: str, allow_no_auth: bool = False) -> None:
+    if not password or not password.strip():
+        if allow_no_auth:
+            return
+        raise ValueError(
+            "OPERATOR_PASSWORD is required (set ALLOW_NO_AUTH=1 only for local development)"
+        )
+
+
+def is_auth_disabled(settings_obj: Settings) -> bool:
+    return settings_obj.ALLOW_NO_AUTH and not settings_obj.OPERATOR_PASSWORD.strip()
 
 
 def parse_port(value: str | int) -> int:
@@ -107,14 +116,19 @@ def parse_port(value: str | int) -> int:
 
 def load_settings() -> Settings:
     try:
-        return Settings()  # type: ignore[call-arg]
+        loaded = Settings()  # type: ignore[call-arg]
     except ValidationError as exc:
         problems = [
             f"{'.'.join(map(str, error['loc']))}: {' '.join(error['msg'].split())}"
+            if error["loc"]
+            else " ".join(error["msg"].split()).removeprefix("Value error, ")
             for error in exc.errors(include_input=False, include_url=False, include_context=False)
         ]
         print(f"Configuration error: {'; '.join(problems)}", file=sys.stderr, flush=True)
         raise SystemExit(1) from None
+    if is_auth_disabled(loaded):
+        print("WARNING: Login is disabled because ALLOW_NO_AUTH=1 is set.", file=sys.stderr, flush=True)
+    return loaded
 
 
 # Single, shared instance — import this wherever settings are needed.

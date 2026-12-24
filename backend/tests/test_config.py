@@ -17,7 +17,12 @@ from app.core.config import Settings
 def test_startup_settings_reject_nonpositive_environment_values(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, DATABASE_URL="postgresql+psycopg://localhost/example", SECRET_KEY="test")
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgresql+psycopg://localhost/example",
+            SECRET_KEY="test",
+            OPERATOR_PASSWORD="valid-test-password",
+        )
 
 
 def test_invalid_settings_at_startup_print_one_readable_line():
@@ -25,6 +30,7 @@ def test_invalid_settings_at_startup_print_one_readable_line():
         **os.environ,
         "DATABASE_URL": "postgresql+psycopg://localhost/unused",
         "SECRET_KEY": "test-only",
+        "OPERATOR_PASSWORD": "valid-test-password",
         "DATABASE_STARTUP_ATTEMPTS": "0",
         "BACKUP_RETENTION_COUNT": "-1",
     }

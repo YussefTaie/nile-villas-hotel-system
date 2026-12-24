@@ -10,6 +10,9 @@ from pathlib import Path
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+# Ensure app.main can be imported in test environments whose local .env omits OPERATOR_PASSWORD.
+os.environ.setdefault("OPERATOR_PASSWORD", "test-suite-operator-password-123")
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text

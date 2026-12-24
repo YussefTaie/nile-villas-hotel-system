@@ -34,10 +34,16 @@ PROJECT_NAME=Nile Villas System
 API_V1_PREFIX=/api/v1
 DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/nile_villas_system
 SECRET_KEY=REPLACE_WITH_A_RANDOM_VALUE
+OPERATOR_USERNAME=operator
+OPERATOR_PASSWORD=REPLACE_WITH_A_STRONG_PASSWORD
 REPORTING_TIMEZONE=Africa/Cairo
 ECHO_SQL=False
 SKIP_SCHEMA_REVISION_CHECK=False
 ```
+
+`OPERATOR_PASSWORD` is required at startup regardless of `HOST`. For local
+development without a login screen, explicitly set `ALLOW_NO_AUTH=1`; the
+server prints a startup warning stating that login is disabled.
 
 The timezone must be an IANA name. Restart the backend and reload the browser
 after changing it. Environment variables override the file. The frontend uses

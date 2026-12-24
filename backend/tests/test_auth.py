@@ -257,8 +257,8 @@ def test_is_loopback_host(host: str, expected: bool):
     assert is_loopback_host(host) is expected
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20"])
-def test_settings_reject_empty_password_on_non_loopback_host(host: str):
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0", "::", "192.168.1.20"])
+def test_settings_reject_empty_password_regardless_of_host(host: str):
     with pytest.raises(ValidationError, match="OPERATOR_PASSWORD"):
         Settings(
             _env_file=None,
@@ -266,16 +266,57 @@ def test_settings_reject_empty_password_on_non_loopback_host(host: str):
             SECRET_KEY="test-only",
             HOST=host,
             OPERATOR_PASSWORD="",
+            ALLOW_NO_AUTH=False,
         )
 
 
-def test_app_refuses_to_start_with_empty_password_when_host_not_loopback():
+def test_allow_no_auth_permits_empty_password_and_prints_warning(monkeypatch, capsys):
     env = {
         **os.environ,
         "DATABASE_URL": "postgresql+psycopg://localhost/unused",
         "SECRET_KEY": "test-only",
-        "HOST": "0.0.0.0",
+        "HOST": "127.0.0.1",
         "OPERATOR_PASSWORD": "",
+        "ALLOW_NO_AUTH": "1",
+    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from app.core.config import settings; assert settings.ALLOW_NO_AUTH is True",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0
+    lines = result.stderr.strip().splitlines()
+    assert len(lines) == 1
+    assert "login is disabled" in lines[0].lower()
+    assert "ALLOW_NO_AUTH=1" in lines[0]
+
+
+@pytest.mark.asyncio
+async def test_allow_no_auth_disables_login_requirement(unauthenticated_client: AsyncClient, configured_auth, monkeypatch):
+    monkeypatch.setattr(settings, "ALLOW_NO_AUTH", True)
+    monkeypatch.setattr(settings, "OPERATOR_PASSWORD", "")
+    response = await unauthenticated_client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json() == {"username": "desk-operator"}
+    reporting = await unauthenticated_client.get("/api/v1/settings/reporting")
+    assert reporting.status_code == 200
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])
+def test_app_refuses_to_start_with_empty_password(host: str):
+    env = {
+        **os.environ,
+        "DATABASE_URL": "postgresql+psycopg://localhost/unused",
+        "SECRET_KEY": "test-only",
+        "HOST": host,
+        "OPERATOR_PASSWORD": "",
+        "ALLOW_NO_AUTH": "0",
     }
     result = subprocess.run(
         [sys.executable, "-m", "app.main"],
@@ -290,9 +331,9 @@ def test_app_refuses_to_start_with_empty_password_when_host_not_loopback():
     assert "Traceback" not in result.stderr
 
 
-def test_run_server_guard_rejects_non_loopback_with_empty_password(monkeypatch, capsys):
-    monkeypatch.setenv("HOST", "0.0.0.0")
+def test_run_server_guard_rejects_empty_password(monkeypatch, capsys):
     monkeypatch.setattr(settings, "OPERATOR_PASSWORD", "")
+    monkeypatch.setattr(settings, "ALLOW_NO_AUTH", False)
     with pytest.raises(SystemExit) as exc:
         run_server(port=8000)
     assert exc.value.code == 1

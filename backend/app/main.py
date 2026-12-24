@@ -21,8 +21,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
 from app.api.v1.router import health_check, router as v1_router
-from app.core.auth import session_from_request
-from app.core.config import settings, parse_port, validate_operator_password_for_host
+from app.core.auth import SessionInfo, session_from_request
+from app.core.config import is_auth_disabled, parse_port, settings, validate_operator_password
 from app.db.session import engine
 from app.db.schema_revision import wait_for_schema
 from app.frontend import serve_frontend
@@ -122,6 +122,13 @@ async def require_authenticated_session(request: Request, call_next):
     path = request.url.path
     prefix = settings.API_V1_PREFIX
     if path == prefix or path.startswith(prefix + "/"):
+        if is_auth_disabled(settings):
+            request.state.session = SessionInfo(
+                username=settings.OPERATOR_USERNAME,
+                session_id="dev-no-auth",
+                expires_at=0,
+            )
+            return await call_next(request)
         is_health = request.method == "GET" and path == prefix + "/health"
         is_login = request.method == "POST" and path == prefix + "/auth/login"
         if not is_health and not is_login and request.method != "OPTIONS":
@@ -181,7 +188,7 @@ def run_server(port: int | None = None) -> None:
 
     host = os.environ.get("HOST", settings.HOST)
     try:
-        validate_operator_password_for_host(host, settings.OPERATOR_PASSWORD)
+        validate_operator_password(settings.OPERATOR_PASSWORD, settings.ALLOW_NO_AUTH)
         server_port = parse_port(port if port is not None else os.environ.get("PORT", settings.PORT))
     except ValueError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr, flush=True)
