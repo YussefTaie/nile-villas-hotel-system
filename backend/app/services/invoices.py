@@ -11,6 +11,7 @@ from app.models.payment import Payment
 from app.repositories.invoices import InvoiceRepository
 from app.schemas.invoices import InvoiceStatus, PaymentCreate
 from app.services.exchange_rates import rate_matches_current
+from app.services.currency_conversion import converted_usd
 from app.services.idempotency import find_creation
 
 
@@ -201,9 +202,7 @@ class InvoiceService:
                         raise CheckoutValidationError(
                             f"{payment.currency} exchange rate changed; refresh rates and retry checkout"
                         )
-                computed = (payment.amount_applied / payment.exchange_rate).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
+                computed = converted_usd(payment.amount_applied, payment.exchange_rate)
                 if computed <= 0:
                     raise CheckoutValidationError("Payment USD equivalent rounds to zero")
                 converted.append(computed)

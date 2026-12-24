@@ -10,6 +10,7 @@ from app.repositories.exchange_rates import ExchangeRateRepository
 from app.repositories.tips import TipRepository
 from app.schemas.tips import TipCreate
 from app.services.exchange_rates import rate_matches_current
+from app.services.currency_conversion import converted_usd
 from app.services.idempotency import IdempotencyConflict, find_creation
 
 
@@ -47,9 +48,7 @@ class TipService:
                 raise TipValidationError("USD tips must use exchange_rate 1 and rate_source BASE")
         elif payload.rate_source not in {"MANUAL", "CENTRAL_BANK"}:
             raise TipValidationError("Foreign currency tips require MANUAL or CENTRAL_BANK rate source")
-        calculated = (payload.amount_received / payload.exchange_rate).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        calculated = converted_usd(payload.amount_received, payload.exchange_rate)
         if calculated <= 0 or calculated != payload.amount_usd_equivalent:
             raise TipValidationError("amount_usd_equivalent must equal the rounded currency conversion")
 
