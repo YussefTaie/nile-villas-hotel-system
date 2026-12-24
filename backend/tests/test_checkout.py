@@ -162,7 +162,7 @@ async def _empty_detail():
 @pytest.mark.asyncio
 async def test_checkout_mismatched_or_overpayment_rejected_without_records() -> None:
     for payments in (
-        [payment("USD", "99.99", "1", "99.99", "BASE")],
+        [payment("USD", "99.98", "1", "99.98", "BASE")],
         [payment("USD", "100", "1", "100", "BASE"),
          payment("USD", "1", "1", "1", "BASE")],
     ):
@@ -171,6 +171,38 @@ async def test_checkout_mismatched_or_overpayment_rejected_without_records() -> 
             await instance.checkout(9, payments)
         assert not session.payments
         assert session.invoice.status == "OPEN"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("amount", "computed"), [("20.44", "23.49"), ("20.45", "23.51")])
+async def test_single_euro_payment_settles_with_one_cent_rounding(amount: str, computed: str) -> None:
+    instance, session, repository = service(total="23.50")
+    from app.services.currency_conversion import converted_usd
+    assert converted_usd(Decimal(amount), Decimal("0.87")) == Decimal(computed)
+
+    async def euro_rate(_currency: str):
+        return SimpleNamespace(rate_to_usd=Decimal("0.870000"), source="MANUAL")
+
+    repository.get_current_exchange_rate = euro_rate
+    result = await instance.checkout(9, [payment("EUR", amount, "0.87", "23.50")])
+    assert result.status == "PAID"
+    assert session.payments[0].amount_usd_equivalent == Decimal("23.50")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("amount", ["20.43", "20.46"])
+async def test_single_euro_payment_rejects_more_than_one_cent(amount: str) -> None:
+    instance, session, repository = service(total="23.50")
+
+    async def euro_rate(_currency: str):
+        return SimpleNamespace(rate_to_usd=Decimal("0.870000"), source="MANUAL")
+
+    repository.get_current_exchange_rate = euro_rate
+    from app.services.currency_conversion import converted_usd
+    computed = converted_usd(Decimal(amount), Decimal("0.87"))
+    with pytest.raises(InvoiceConflict):
+        await instance.checkout(9, [payment("EUR", amount, "0.87", str(computed))])
+    assert not session.payments
 
 
 @pytest.mark.asyncio

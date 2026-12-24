@@ -113,6 +113,46 @@ export function tenderBalance(entry: PaymentDraft) {
   return { due, received, remainder, tip, change: remainder !== null && remainder > 0n && tip !== null && remainder >= tip ? remainder - tip : 0n, error };
 }
 
+export function tipConversionError(entry: PaymentDraft, rate: string | undefined): string | null {
+  const tip = decimalToMinor(entry.tipAmount ?? '0');
+  if (tip === null) return 'Enter a valid tip with up to two decimals.';
+  if (tip > 0n && (!rate || paymentUsdCents(entry.tipAmount ?? '', rate) === null ||
+    paymentUsdCents(entry.tipAmount ?? '', rate) === 0n)) return 'Tip must convert to at least $0.01 USD.';
+  return null;
+}
+
+export function editReceived(entry: PaymentDraft, amountReceived: string, commit = false): PaymentDraft {
+  const updated = { ...entry, amountReceived };
+  const received = decimalToMinor(amountReceived);
+  const due = decimalToMinor(entry.amountApplied);
+  const tip = decimalToMinor(entry.tipAmount ?? '0');
+  if (commit && received !== null && due !== null && tip !== null && received - due < tip && tip > 0n) {
+    updated.tipAmount = undefined;
+  }
+  return updated;
+}
+
+export function stagePartialTender(
+  entries: PaymentDraft[], invoiceTotal: string,
+  rates: Partial<Record<'EUR' | 'EGP', { rateToUsd: string; source: string }>>, key: number,
+): PaymentDraft[] {
+  const last = entries.at(-1);
+  if (!last) return entries;
+  const balance = tenderBalance(last);
+  if (balance.error || balance.received === null || balance.due === null) return entries;
+  const applied = balance.received < balance.due ? balance.received : balance.due;
+  const staged = [...entries.slice(0, -1), { ...last, amountApplied: minorToDecimal(applied), amountReceived: undefined, tipAmount: undefined }];
+  const rateFor = (entry: PaymentDraft) => entry.currency === 'USD' ? '1' : entry.override ? entry.overrideRate ?? '' : rates[entry.currency]?.rateToUsd ?? '';
+  const equivalents = staged.map((entry) => paymentUsdCents(entry.amountApplied, rateFor(entry)));
+  if (equivalents.some((value) => value === null)) return entries;
+  const remaining = (decimalToMinor(invoiceTotal) ?? 0n) - equivalents.reduce<bigint>((sum, value) => sum + (value ?? 0n), 0n);
+  if (remaining <= 0n) return entries;
+  const amountApplied = minorToDecimal(decimalToMinor(currencyAmountForUsd(remaining, rateFor(last))) ?? 0n);
+  const tip = balance.tip ?? 0n;
+  return [...staged, { ...last, key, amountApplied, tipAmount: tip > 0n ? minorToDecimal(tip) : undefined,
+    amountReceived: tip > 0n ? minorToDecimal((decimalToMinor(amountApplied) ?? 0n) + tip) : undefined }];
+}
+
 export interface CheckoutPaymentInput {
   currency: CheckoutCurrency;
   amount_applied: string;
@@ -204,7 +244,7 @@ export function quotePayments(
   const priorCents = exact.slice(0, -1).reduce((sum, value) => sum + value, 0n);
   const remainingCents = invoiceCents - totalEquivalentCents;
   if (exact.length === 1) {
-    const valid = totalEquivalentCents === invoiceCents;
+    const valid = remainingCents >= -1n && remainingCents <= 1n;
     return { drafts, equivalents, totalEquivalentCents, remainingCents, valid, error: valid ? null : totalEquivalentCents < invoiceCents ? 'Payment entries must cover the invoice total.' : 'Payment entries exceed the invoice total.' };
   }
   const lastRemainder = invoiceCents - priorCents;
@@ -221,10 +261,17 @@ export function quotePayments(
 export function buildCheckoutPayments(
   drafts: PaymentDraft[],
   rates: Partial<Record<'EUR' | 'EGP', { rateToUsd: string; source: string }>>,
+  invoiceTotalUsd?: string,
 ): CheckoutPaymentInput[] {
-  return drafts.map((draft) => {
+  let prior = 0n;
+  const total = invoiceTotalUsd === undefined ? null : decimalToMinor(invoiceTotalUsd);
+  return drafts.map((draft, index) => {
     const rate = draft.currency === 'USD' ? '1.000000' : draft.override ? draft.overrideRate! : rates[draft.currency]!.rateToUsd;
-    const equivalent = paymentUsdCents(draft.amountApplied, rate)!;
+    const computed = paymentUsdCents(draft.amountApplied, rate)!;
+    const remainder = total === null ? null : total - prior;
+    const equivalent = index === drafts.length - 1 && remainder !== null && remainder > 0n &&
+      computed - remainder >= -1n && computed - remainder <= 1n ? remainder : computed;
+    prior += computed;
     const appliedCents = decimalToMinor(draft.amountApplied, 2)!;
     return {
       currency: draft.currency,

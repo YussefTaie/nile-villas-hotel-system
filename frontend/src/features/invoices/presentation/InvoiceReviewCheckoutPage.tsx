@@ -8,7 +8,7 @@ import { Icon } from '../../../shared/ui/Icon';
 import { PageContainer } from '../../../shared/ui/PageContainer';
 import { PageHeading } from '../../../shared/ui/PageHeading';
 import { formatOperationalDateTime, getReportingTimezone } from '../../../shared/date/reportingDate';
-import { currencyAmountForUsd, decimalToMinor, formatMinor, formatUsd, minorToDecimal, tenderBalance } from '../domain/invoice';
+import { currencyAmountForUsd, decimalToMinor, formatMinor, formatUsd, minorToDecimal, tenderBalance, editReceived, tipConversionError } from '../domain/invoice';
 import type { CheckoutCurrency, PaymentDraft, PaymentMethod } from '../domain/invoice';
 import { useInvoiceCheckout } from './hooks/useInvoiceCheckout';
 import './invoiceReviewCheckout.css';
@@ -30,12 +30,13 @@ export function InvoiceReviewCheckoutPage() {
   const priorEquivalentCents = checkout.quote.equivalents.slice(0, -1).reduce<bigint>((sum, value) => sum + (value ?? 0n), 0n);
   const expectedLastEquivalent = invoiceCents - priorEquivalentCents;
   const lastEquivalent = checkout.quote.equivalents.at(-1);
-  const rawRoundingAdjustment = hasCompleteQuote && typeof lastEquivalent === 'bigint' && checkout.paymentEntries.length > 1
+  const rawRoundingAdjustment = hasCompleteQuote && typeof lastEquivalent === 'bigint'
     ? (lastEquivalent > expectedLastEquivalent ? lastEquivalent - expectedLastEquivalent : expectedLastEquivalent - lastEquivalent) : 0n;
   const roundingAdjustment = checkout.quote.valid ? rawRoundingAdjustment : 0n;
   const activeEntry = checkout.paymentEntries.at(-1)!;
   const balance = tenderBalance(activeEntry);
-  const canPay = Boolean(checkout.invoice && checkout.invoice.status === 'OPEN' && checkout.invoice.items.length > 0 && checkout.quote.valid && !balance.error && balance.remainder !== null && balance.remainder >= 0n && (!checkout.needsStaleConfirmation || checkout.staleConfirmed) && !checkout.submitting && !checkout.loading);
+  const activeRate = activeEntry.currency === 'USD' ? '1' : activeEntry.override ? activeEntry.overrideRate : currentRates.get(activeEntry.currency)?.rateToUsd;
+  const canPay = Boolean(checkout.invoice && checkout.invoice.status === 'OPEN' && checkout.invoice.items.length > 0 && checkout.quote.valid && !balance.error && !tipConversionError(activeEntry, activeRate) && balance.remainder !== null && balance.remainder >= 0n && (!checkout.needsStaleConfirmation || checkout.staleConfirmed) && !checkout.submitting && !checkout.loading);
 
   if (invoiceId === null) {
     return <PageContainer><PageHeading title="Invoice Review & Checkout" description="Review the saved invoice and record its payment." /><Card><ErrorState message="A valid invoiceId is required to review an invoice." action={<Button onClick={() => navigate('/invoices/new')}>Create Invoice</Button>} /></Card></PageContainer>;
@@ -47,7 +48,7 @@ export function InvoiceReviewCheckoutPage() {
   const invoice = checkout.invoice;
   const isPayable = invoice.status === 'OPEN';
   const partial = balance.due !== null && balance.received !== null && balance.due > 0n &&
-    (balance.received < balance.due || balance.received === balance.due && checkout.quote.remainingCents > 0n) && !balance.error;
+    (balance.received < balance.due || checkout.quote.remainingCents > 1n) && !balance.error && !tipConversionError(activeEntry, activeRate);
 
   return (
     <PageContainer>
@@ -121,6 +122,9 @@ export function InvoiceReviewCheckoutPage() {
           </Card> : <Card className="checkout-workspace">
             <div className="checkout-workspace-header"><div className="checkout-eyebrow">CHECKOUT</div><h2>{invoice.status === 'PAID' ? 'Payment complete' : 'Payment unavailable'}</h2></div>
             <p>{invoice.status === 'PAID' ? 'This invoice has already been paid.' : 'Cancelled invoices cannot be paid.'}</p>
+            {checkout.tips.map((tip) => <div className="checkout-staged" key={tip.id}>
+              <span>Recorded tip · {tip.currency}</span><strong>{formatUsd(tip.amountUsdEquivalent)}</strong>
+            </div>)}
             {checkout.checkoutConfirmed && <Button variant="primary" fullWidth onClick={() => navigate('/invoices/' + invoice.id)}>View invoice details</Button>}
           </Card>}
         </aside>
@@ -140,6 +144,7 @@ function PaymentEditor({ entry, rate, rates, ratesLoading, rateError, invoiceCen
   const tip = balance.tip ?? 0n;
   const change = balance.change;
   const remainder = balance.remainder ?? 0n;
+  const tipError = tipConversionError(entry, selectedRate);
   const splitError = balance.error || (tip > 0n && entry.currency !== 'USD' && !selectedRate ? 'A rate is required for the tip.' : null);
   return <div className="checkout-editor">
     <div className="checkout-label">Payment currency</div>
@@ -166,15 +171,18 @@ function PaymentEditor({ entry, rate, rates, ratesLoading, rateError, invoiceCen
       <option value="CASH">Cash</option><option value="VISA">Visa</option>
     </select></label>
     <label className="checkout-control"><span>Amount due on this tender ({entry.currency})</span>
-      <input inputMode="decimal" value={entry.amountApplied} onChange={(event) => onUpdate({ amountApplied: event.target.value, amountReceived: undefined, tipAmount: undefined })} />
+      <input inputMode="decimal" value={entry.amountApplied} onChange={(event) => onUpdate({
+        amountApplied: event.target.value, amountReceived: tip > 0n ? entry.amountReceived ?? entry.amountApplied : undefined,
+      })} />
       {quoteError && <small className="checkout-validation" role="status">{quoteError}</small>}
     </label>
     <label className="checkout-control"><span>Amount received ({entry.currency})</span>
       <input inputMode="decimal" value={entry.amountReceived ?? entry.amountApplied} aria-invalid={Boolean(splitError)}
-        onChange={(event) => { setChangeText(null); onUpdate({ amountReceived: event.target.value, tipAmount: undefined }); }} />
-      {splitError && <small className="checkout-validation" role="alert">{splitError}</small>}
+        onBlur={(event) => { const updated = editReceived(entry, event.target.value, true); onUpdate({ tipAmount: updated.tipAmount }); }}
+      onChange={(event) => { setChangeText(null); const updated = editReceived(entry, event.target.value); onUpdate({ amountReceived: updated.amountReceived, tipAmount: updated.tipAmount }); }} />
+      {splitError && !tipError && <small className="checkout-validation" role="alert">{splitError}</small>}
     </label>
-    {remainder >= 0n && !balance.error && <div className="checkout-split">
+    {balance.remainder !== null && remainder >= 0n && <div className="checkout-split">
       <div className="checkout-split-heading"><span>Available change</span><strong>{formatMinor(remainder, entry.currency)}</strong></div>
       <div className="checkout-split-fields">
         <label className="checkout-control"><span>Change returned</span>
@@ -187,7 +195,9 @@ function PaymentEditor({ entry, rate, rates, ratesLoading, rateError, invoiceCen
             <small className="checkout-validation">Change must be within the available amount.</small>}
         </label>
         <label className="checkout-control"><span>Tip ({entry.currency})</span><input inputMode="decimal" value={entry.tipAmount ?? '0.00'}
-          onChange={(event) => { setChangeText(null); onUpdate({ tipAmount: event.target.value }); }} /></label>
+          aria-invalid={Boolean(tipError)} onChange={(event) => { setChangeText(null); onUpdate({ tipAmount: event.target.value }); }} />
+          {tipError && <small className="checkout-validation" role="alert">{tipError}</small>}</label>
+        {balance.error && !tipError && <small className="checkout-validation" role="alert">{balance.error}</small>}
       </div>
     </div>}
     {entry.currency !== 'USD' && <details className="checkout-rate-details"><summary>Manual rate override</summary>

@@ -234,12 +234,13 @@ class InvoiceService:
                 converted.append(computed)
 
             if len(payments) == 1:
-                if payments[0].amount_usd_equivalent != converted[0]:
+                if payments[0].amount_usd_equivalent not in {converted[0], total}:
                     raise CheckoutValidationError(
                         "amount_usd_equivalent must match the rounded conversion"
                     )
-                if converted[0] != total:
-                    raise InvoiceConflict("Payments must equal the invoice total")
+                if abs(converted[0] - total) > Decimal("0.01"):
+                    raise InvoiceConflict("Payment rounding difference cannot exceed 0.01 USD")
+                converted[0] = total
             else:
                 for payment, computed in zip(payments[:-1], converted[:-1], strict=True):
                     if payment.amount_usd_equivalent != computed:

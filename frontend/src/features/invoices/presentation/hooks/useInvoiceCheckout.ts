@@ -5,8 +5,8 @@ import { exchangeRateApi } from '../../../exchange-rates/infrastructure/exchange
 import type { ExchangeRate } from '../../../exchange-rates/domain/exchangeRate';
 import { createInvoiceService } from '../../application/invoiceService';
 import { invoiceApi } from '../../infrastructure/invoiceApi';
-import type { CheckoutCurrency, InvoiceDetail, InvoicePayment, PaymentDraft, PaymentMethod } from '../../domain/invoice';
-import { buildCheckoutPayments, quotePayments, prefillTender, decimalToMinor, minorToDecimal, tenderBalance, paymentUsdCents } from '../../domain/invoice';
+import type { CheckoutCurrency, InvoiceDetail, InvoicePayment, InvoiceTip, PaymentDraft, PaymentMethod } from '../../domain/invoice';
+import { buildCheckoutPayments, quotePayments, prefillTender, minorToDecimal, tenderBalance, tipConversionError, stagePartialTender } from '../../domain/invoice';
 
 const invoiceService = createInvoiceService(invoiceApi);
 const rateService = createExchangeRateService(exchangeRateApi);
@@ -27,6 +27,7 @@ function messageFrom(error: unknown): string {
 export function useInvoiceCheckout(invoiceId: number | null) {
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
   const [payments, setPayments] = useState<InvoicePayment[]>([]);
+  const [tips, setTips] = useState<InvoiceTip[]>([]);
   const [rates, setRates] = useState<ExchangeRate[]>([]);
   const [loading, setLoading] = useState(true);
   const [ratesLoading, setRatesLoading] = useState(true);
@@ -36,6 +37,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
   const [submitting, setSubmitting] = useState(false);
   const [checkoutConfirmed, setCheckoutConfirmed] = useState(false);
   const [staleConfirmed, setStaleConfirmed] = useState(false);
+  const [staleRequired, setStaleRequired] = useState(false);
   const operationLock = useRef(false);
   const [paymentEntries, setPaymentEntries] = useState<PaymentDraft[]>([
     { key: nextPaymentKey++, currency: 'USD', paymentMethod: 'CASH', amountApplied: '' },
@@ -46,13 +48,17 @@ export function useInvoiceCheckout(invoiceId: number | null) {
     setInvoice(detail);
     if (detail.status === 'PAID') {
       setCheckoutConfirmed(true);
-      setPayments(await invoiceService.listPayments(id));
+      const [recordedPayments, recordedTips] = await Promise.all([invoiceService.listPayments(id), invoiceService.listTips(id)]);
+      setPayments(recordedPayments);
+      setTips(recordedTips);
     }
     return detail;
   }, []);
 
   useEffect(() => {
     let active = true;
+    setStaleRequired(false);
+    setStaleConfirmed(false);
     setLoading(true);
     setError(null);
     if (invoiceId === null) {
@@ -67,8 +73,9 @@ export function useInvoiceCheckout(invoiceId: number | null) {
       if (detail.status === 'PAID') {
         setCheckoutConfirmed(true);
         try {
-          const recordedPayments = await invoiceService.listPayments(invoiceId);
+          const [recordedPayments, recordedTips] = await Promise.all([invoiceService.listPayments(invoiceId), invoiceService.listTips(invoiceId)]);
           if (active) setPayments(recordedPayments);
+          if (active) setTips(recordedTips);
         } catch (caught) {
           if (active) setError(`This invoice is PAID, but its payment records could not be loaded. ${messageFrom(caught)}`);
         }
@@ -82,7 +89,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
   }, [invoiceId]);
 
   const rateMap = Object.fromEntries(rates.map((rate) => [rate.currency, { rateToUsd: rate.rateToUsd, source: rate.source }])) as Partial<Record<'EUR' | 'EGP', { rateToUsd: string; source: string }>>;
-  const needsStaleConfirmation = paymentEntries.some((entry) =>
+  const needsStaleConfirmation = staleRequired || paymentEntries.some((entry) =>
     rates.some((rate) => rate.currency === entry.currency && rate.stale &&
       (!entry.override || Number(entry.overrideRate) === Number(rate.rateToUsd))));
   const quote = quotePayments(invoice?.totalAmountUsd ?? '0.00', paymentEntries, rateMap);
@@ -103,16 +110,8 @@ export function useInvoiceCheckout(invoiceId: number | null) {
   }
 
   function addEntry() {
-    setPaymentEntries((entries) => {
-      const last = entries.at(-1)!;
-      const balance = tenderBalance(last);
-      if (balance.error || balance.received === null || balance.due === null || balance.received > balance.due) return entries;
-      const staged = [...entries.slice(0, -1), { ...last, amountApplied: minorToDecimal(balance.received), amountReceived: undefined, tipAmount: undefined }];
-      const equivalents = staged.map((entry) => paymentUsdCents(entry.amountApplied,
-        entry.currency === 'USD' ? '1' : entry.override ? entry.overrideRate ?? '' : rateMap[entry.currency]?.rateToUsd ?? ''));
-      const remaining = (decimalToMinor(invoice?.totalAmountUsd ?? '') ?? 0n) - equivalents.reduce<bigint>((sum, value) => sum + (value ?? 0n), 0n);
-      return [...staged, { key: nextPaymentKey++, currency: 'USD', paymentMethod: 'CASH', amountApplied: minorToDecimal(remaining > 0n ? remaining : 0n) }];
-    });
+    const key = nextPaymentKey++;
+    setPaymentEntries((entries) => stagePartialTender(entries, invoice?.totalAmountUsd ?? '0', rateMap, key));
     setError(null);
   }
 
@@ -124,9 +123,10 @@ export function useInvoiceCheckout(invoiceId: number | null) {
 
   async function refreshAfterSuccess(id: number) {
     try {
-      const [detail, recordedPayments] = await Promise.all([invoiceService.get(id), invoiceService.listPayments(id)]);
+      const [detail, recordedPayments, recordedTips] = await Promise.all([invoiceService.get(id), invoiceService.listPayments(id), invoiceService.listTips(id)]);
       setInvoice(detail);
       setPayments(recordedPayments);
+      setTips(recordedTips);
       if (detail.status !== 'PAID') throw new Error('The backend has not confirmed the invoice as PAID.');
       setCheckoutConfirmed(true);
       setNotice('Payment completed. The invoice is now PAID.');
@@ -143,7 +143,8 @@ export function useInvoiceCheckout(invoiceId: number | null) {
   async function submitCheckout() {
     const last = paymentEntries.at(-1)!;
     const balance = tenderBalance(last);
-    if (invoiceId === null || !invoice || invoice.status !== 'OPEN' || !quote.valid || balance.error || balance.remainder === null || balance.remainder < 0n || operationLock.current) return false;
+    const lastRate = last.currency === 'USD' ? '1' : last.override ? last.overrideRate : rateMap[last.currency]?.rateToUsd;
+    if (invoiceId === null || !invoice || invoice.status !== 'OPEN' || !quote.valid || balance.error || tipConversionError(last, lastRate) || balance.remainder === null || balance.remainder < 0n || operationLock.current) return false;
     operationLock.current = true;
     setSubmitting(true);
     setError(null);
@@ -157,7 +158,8 @@ export function useInvoiceCheckout(invoiceId: number | null) {
         const changedCurrency = foreignCurrencies.find((currency) => {
           const loaded = rateMap[currency];
           const latest = ratesForSubmission[currency];
-          return !latest || !loaded || latest.rateToUsd !== loaded.rateToUsd || latest.source !== loaded.source;
+          return !latest || !loaded || latest.rateToUsd !== loaded.rateToUsd || latest.source !== loaded.source ||
+            latestRates.find((rate) => rate.currency === currency)?.stale !== rates.find((rate) => rate.currency === currency)?.stale;
         });
         if (changedCurrency) {
           setRates(latestRates);
@@ -170,18 +172,26 @@ export function useInvoiceCheckout(invoiceId: number | null) {
         setError(latestQuote.error ?? 'Review the payment entries before retrying.');
         return false;
       }
-      const status = await invoiceService.checkout(invoiceId, buildCheckoutPayments(paymentEntries, ratesForSubmission), staleConfirmed,
+      const status = await invoiceService.checkout(invoiceId, buildCheckoutPayments(paymentEntries, ratesForSubmission, invoice.totalAmountUsd), staleConfirmed,
         balance.tip && balance.tip > 0n ? minorToDecimal(balance.tip) : undefined);
       if (status !== 'PAID') throw new Error('The backend did not confirm that this invoice is PAID.');
       setCheckoutConfirmed(true);
       return await refreshAfterSuccess(invoiceId);
     } catch (caught) {
+      if (messageFrom(caught).includes('Stale exchange rates require explicit confirmation')) {
+        setStaleConfirmed(false);
+        setStaleRequired(true);
+        await reloadRates();
+        setError('Exchange rates are stale. Review the rates and confirm their use before retrying.');
+        return false;
+      }
       try {
         const latest = await invoiceService.get(invoiceId);
         setInvoice(latest);
         if (latest.status === 'PAID') {
-          const recordedPayments = await invoiceService.listPayments(invoiceId);
+          const [recordedPayments, recordedTips] = await Promise.all([invoiceService.listPayments(invoiceId), invoiceService.listTips(invoiceId)]);
           setPayments(recordedPayments);
+          setTips(recordedTips);
           setCheckoutConfirmed(true);
           setNotice('Payment completed. The invoice is now PAID.');
           return true;
@@ -213,7 +223,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
   function changeMethod(key: number, paymentMethod: PaymentMethod) { updateEntry(key, { paymentMethod }); }
 
   return {
-    invoice, payments, rates, rateMap, loading, ratesLoading, error, rateError, notice,
+    invoice, payments, tips, rates, rateMap, loading, ratesLoading, error, rateError, notice,
     submitting, checkoutConfirmed, paymentEntries, quote, needsStaleConfirmation, staleConfirmed, setStaleConfirmed,
     updateEntry, addEntry, removeEntry, changeCurrency, changeMethod, submitCheckout, reload,
     reloadRates,
