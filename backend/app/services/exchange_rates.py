@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -77,6 +78,8 @@ class ExchangeRateService:
     async def store_published_rate(self, published, fetched_at: datetime, confirmation=None) -> bool:
         """Close the previous interval only when the feed has a new rate date or value."""
         async with self.session.begin():
+            if published.rate_date > fetched_at.astimezone(ZoneInfo("Africa/Cairo")).date():
+                raise RateSanityError("Exchange-rate publication date is in the future")
             current = await self.repository.get_current("EGP", for_update=True)
             if current and (current.pinned):
                 return False
