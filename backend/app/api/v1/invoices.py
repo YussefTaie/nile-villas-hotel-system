@@ -116,7 +116,7 @@ async def checkout_invoice(
     payload: CheckoutRequest,
     service: InvoiceService = Depends(get_invoice_service),
 ) -> InvoiceRead:
-    return await _run(service.checkout(invoice_id, payload.payments))
+    return await _run(service.checkout(invoice_id, payload.payments, payload.stale_rate_confirmed))
 
 
 @router.get(

@@ -228,7 +228,8 @@ async def test_checkout_cannot_be_repeated() -> None:
 
 
 class CheckoutEndpointService:
-    async def checkout(self, invoice_id: int, payments: list[PaymentCreate]):
+    async def checkout(self, invoice_id: int, payments: list[PaymentCreate], stale_rate_confirmed: bool = False):
+        assert not stale_rate_confirmed
         assert invoice_id == 9
         assert payments[0].currency == "USD"
         return {

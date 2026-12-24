@@ -35,6 +35,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [checkoutConfirmed, setCheckoutConfirmed] = useState(false);
+  const [staleConfirmed, setStaleConfirmed] = useState(false);
   const operationLock = useRef(false);
   const [paymentEntries, setPaymentEntries] = useState<PaymentDraft[]>([
     { key: nextPaymentKey++, currency: 'USD', paymentMethod: 'CASH', amountApplied: '' },
@@ -80,6 +81,9 @@ export function useInvoiceCheckout(invoiceId: number | null) {
   }, [invoiceId]);
 
   const rateMap = Object.fromEntries(rates.map((rate) => [rate.currency, { rateToUsd: rate.rateToUsd, source: rate.source }])) as Partial<Record<'EUR' | 'EGP', { rateToUsd: string; source: string }>>;
+  const needsStaleConfirmation = paymentEntries.some((entry) =>
+    rates.some((rate) => rate.currency === entry.currency && rate.stale &&
+      (!entry.override || Number(entry.overrideRate) === Number(rate.rateToUsd))));
   const quote = quotePayments(invoice?.totalAmountUsd ?? '0.00', paymentEntries, rateMap);
 
   async function reloadRates() {
@@ -94,6 +98,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
     setPaymentEntries((entries) => entries.map((entry) => entry.key === key ? { ...entry, ...update } : entry));
     setError(null);
     setNotice(null);
+    setStaleConfirmed(false);
   }
 
   function addEntry() {
@@ -153,7 +158,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
         setError(latestQuote.error ?? 'Review the payment entries before retrying.');
         return false;
       }
-      const status = await invoiceService.checkout(invoiceId, buildCheckoutPayments(paymentEntries, ratesForSubmission));
+      const status = await invoiceService.checkout(invoiceId, buildCheckoutPayments(paymentEntries, ratesForSubmission), staleConfirmed);
       if (status !== 'PAID') throw new Error('The backend did not confirm that this invoice is PAID.');
       setCheckoutConfirmed(true);
       return await refreshAfterSuccess(invoiceId);
@@ -191,7 +196,7 @@ export function useInvoiceCheckout(invoiceId: number | null) {
 
   return {
     invoice, payments, rates, rateMap, loading, ratesLoading, error, rateError, notice,
-    submitting, checkoutConfirmed, paymentEntries, quote,
+    submitting, checkoutConfirmed, paymentEntries, quote, needsStaleConfirmation, staleConfirmed, setStaleConfirmed,
     updateEntry, addEntry, removeEntry, changeCurrency, changeMethod, submitCheckout, reload,
     reloadRates,
   };

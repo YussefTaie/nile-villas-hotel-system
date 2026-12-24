@@ -12,6 +12,8 @@ from app.repositories.invoices import InvoiceRepository
 from app.schemas.invoices import InvoiceStatus, PaymentCreate
 from app.services.exchange_rates import exceeds_rate_band, rate_matches_current
 from app.services.currency_conversion import converted_usd
+from app.services.banking_days import banking_age
+from app.services.rate_schedule import CAIRO
 from app.services.idempotency import find_creation
 
 
@@ -166,7 +168,7 @@ class InvoiceService:
             raise InvoiceNotFound
         return await self.repository.list_payments(invoice_id)
 
-    async def checkout(self, invoice_id: int, payments: list[PaymentCreate]) -> Invoice:
+    async def checkout(self, invoice_id: int, payments: list[PaymentCreate], stale_rate_confirmed: bool = False) -> Invoice:
         async with self.session.begin():
             invoice = await self._lock_open_invoice(invoice_id)
             if invoice.total_amount_usd <= 0:
@@ -182,6 +184,23 @@ class InvoiceService:
             })
             for currency in foreign_currencies:
                 locked_rates[currency] = await self.repository.get_current_exchange_rate(currency)
+            stale_rates = {}
+            today = datetime.now(CAIRO).date()
+            for payment in payments:
+                if payment.currency == "USD":
+                    continue
+                current = locked_rates[payment.currency]
+                if current is None or (payment.override_reason is not None and payment.exchange_rate != current.rate_to_usd):
+                    continue
+                published = getattr(current, "rate_date", None)
+                effective = getattr(current, "effective_from", None)
+                rate_day = published or (effective.astimezone(CAIRO).date() if effective else None)
+                age = banking_age(rate_day, today)
+                if age is not None and age > 4:
+                    stale_rates[payment.currency] = {"currency": payment.currency, "rate": str(current.rate_to_usd),
+                                                     "rate_date": rate_day.isoformat()}
+            if stale_rates and not stale_rate_confirmed:
+                raise CheckoutValidationError("Stale exchange rates require explicit confirmation")
             converted: list[Decimal] = []
             for payment in payments:
                 if payment.currency == "USD":
@@ -257,6 +276,10 @@ class InvoiceService:
                  **({"confirmed_by": p.confirmed_by.strip(), "confirmed_at": datetime.now(timezone.utc).isoformat()}
                     if p.override_confirmed and p.confirmed_by else {})}
                 for p in payments if p.currency != "USD" and p.override_reason
+            ] or None
+            invoice.stale_rate_confirmations = [
+                {**record, "confirmed_at": datetime.now(timezone.utc).isoformat()}
+                for record in stale_rates.values()
             ] or None
             invoice.status = "PAID"
             invoice.completed_at = datetime.now(timezone.utc)

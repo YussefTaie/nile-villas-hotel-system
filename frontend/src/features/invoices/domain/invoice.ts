@@ -9,6 +9,7 @@ export interface Invoice {
   updatedAt: string;
   completedAt: string | null;
   cancelledAt: string | null;
+  staleRateConfirmations?: Array<{ currency: string; rate: string; rate_date: string; confirmed_at: string }> | null;
   rateOverrides?: Array<{ currency: string; rate: string; reason: string; confirmed_by?: string; confirmed_at?: string }> | null;
 }
 

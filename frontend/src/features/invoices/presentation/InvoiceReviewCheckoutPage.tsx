@@ -38,7 +38,7 @@ export function InvoiceReviewCheckoutPage() {
   const remainingLabel = roundingSettlesInvoice ? formatMinor(0n) : checkout.quote.remainingCents < 0n
     ? `Over by ${formatMinor(-checkout.quote.remainingCents)}`
     : formatMinor(checkout.quote.remainingCents);
-  const canPay = Boolean(checkout.invoice && checkout.invoice.status === 'OPEN' && checkout.invoice.items.length > 0 && checkout.quote.valid && !checkout.submitting && !checkout.loading);
+  const canPay = Boolean(checkout.invoice && checkout.invoice.status === 'OPEN' && checkout.invoice.items.length > 0 && checkout.quote.valid && (!checkout.needsStaleConfirmation || checkout.staleConfirmed) && !checkout.submitting && !checkout.loading);
 
   if (invoiceId === null) {
     return <PageContainer><PageHeading title="Invoice Review & Checkout" description="Review the saved invoice and record its payment." /><Card><ErrorState message="A valid invoiceId is required to review an invoice." action={<Button onClick={() => navigate('/invoices/new')}>Create Invoice</Button>} /></Card></PageContainer>;
@@ -142,6 +142,7 @@ export function InvoiceReviewCheckoutPage() {
               <div className={`checkout-settlement-row checkout-settlement-row--remaining${checkout.quote.remainingCents < 0n && !roundingSettlesInvoice ? ' is-over' : ''}`}><span>{checkout.quote.remainingCents < 0n && !roundingSettlesInvoice ? 'Over by' : 'Remaining in USD'}</span><strong>{remainingLabel}</strong></div>
               {roundingAdjustment > 0n && <p className="checkout-rounding-note">The backend will adjust the final USD equivalent by {formatMinor(roundingAdjustment)} to settle the invoice exactly.</p>}
               {checkout.quote.error && <p className="checkout-validation" role="status">{checkout.quote.error}</p>}
+              {checkout.needsStaleConfirmation && <label role="alert"><input type="checkbox" checked={checkout.staleConfirmed} onChange={(event) => checkout.setStaleConfirmed(event.target.checked)} /> I confirm using the stale exchange rate for this payment.</label>}
               <Button variant="primary" fullWidth disabled={!canPay} onClick={() => void checkout.submitCheckout()}>
                 {checkout.submitting ? <><span className="async-state__spinner" />Completing payment…</> : <><Icon name="receipt_long" />Complete Invoice</>}
               </Button>

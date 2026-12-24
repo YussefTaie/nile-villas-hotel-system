@@ -36,7 +36,9 @@ class ExchangeRateRead(BaseModel):
     @computed_field
     @property
     def age_banking_days(self) -> int | None:
-        return banking_age(self.rate_date, datetime.now(ZoneInfo("Africa/Cairo")).date())
+        cairo = ZoneInfo("Africa/Cairo")
+        day = self.rate_date or self.effective_from.astimezone(cairo).date()
+        return banking_age(day, datetime.now(cairo).date())
 
     @computed_field
     @property

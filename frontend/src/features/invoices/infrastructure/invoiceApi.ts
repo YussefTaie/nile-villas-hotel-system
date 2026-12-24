@@ -6,6 +6,7 @@ interface InvoiceResponse {
   id: number; invoice_number: string; status: InvoiceDetail['status']; total_amount_usd: string;
   created_at: string; updated_at: string; completed_at: string | null; cancelled_at: string | null;
   rate_overrides?: InvoiceDetail['rateOverrides'];
+  stale_rate_confirmations?: InvoiceDetail['staleRateConfirmations'];
 }
 interface ItemResponse {
   id: number; invoice_id: number; product_id: number | null; product_name_snapshot: string;
@@ -30,7 +31,7 @@ function mapInvoice(value: InvoiceResponse) {
   return {
     id: value.id, invoiceNumber: value.invoice_number, status: value.status,
     totalAmountUsd: value.total_amount_usd, createdAt: value.created_at,
-    updatedAt: value.updated_at, completedAt: value.completed_at, cancelledAt: value.cancelled_at, rateOverrides: value.rate_overrides,
+    updatedAt: value.updated_at, completedAt: value.completed_at, cancelledAt: value.cancelled_at, rateOverrides: value.rate_overrides, staleRateConfirmations: value.stale_rate_confirmations,
   };
 }
 
@@ -79,9 +80,9 @@ export const invoiceApi: InvoiceRepository = {
       paymentMethod: tip.payment_method, createdAt: tip.created_at,
     }));
   },
-  async checkout(invoiceId, payments: CheckoutPaymentInput[]) {
+  async checkout(invoiceId, payments: CheckoutPaymentInput[], staleConfirmed = false) {
     const value = await request<InvoiceResponse>(`/invoices/${invoiceId}/checkout`, {
-      method: 'POST', body: JSON.stringify({ payments }),
+      method: 'POST', body: JSON.stringify({ payments, stale_rate_confirmed: staleConfirmed }),
     });
     return value.status;
   },

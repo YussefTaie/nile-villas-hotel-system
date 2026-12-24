@@ -21,6 +21,7 @@ class InvoiceRead(BaseModel):
     completed_at: datetime | None
     cancelled_at: datetime | None
     rate_overrides: list[dict] | None = None
+    stale_rate_confirmations: list[dict] | None = None
 
 
 class InvoiceItemRead(BaseModel):
@@ -71,6 +72,7 @@ class PaymentCreate(BaseModel):
 
 class CheckoutRequest(BaseModel):
     payments: list[PaymentCreate] = Field(min_length=1)
+    stale_rate_confirmed: bool = False
 
 
 class PaymentRead(BaseModel):
