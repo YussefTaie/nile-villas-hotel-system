@@ -1,9 +1,9 @@
 """Historical exchange rates."""
 
 from decimal import Decimal
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Identity, Index, Integer, Numeric, String, func, text
+from sqlalchemy import Date, Boolean, CheckConstraint, Identity, Index, Integer, Numeric, String, func, text
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -32,6 +32,10 @@ class ExchangeRate(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     rate_to_usd: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     source: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'MANUAL'"))
+    rate_date: Mapped[date | None] = mapped_column(Date)
+    fetched_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    provider: Mapped[str | None] = mapped_column(String(32))
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("FALSE"))
     is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("TRUE"))
     effective_from: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False, server_default=func.clock_timestamp())
     effective_to: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))

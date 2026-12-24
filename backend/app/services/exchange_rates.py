@@ -56,6 +56,7 @@ class ExchangeRateService:
                     currency=payload.currency,
                     rate_to_usd=payload.rate_to_usd,
                     source=payload.source,
+                    pinned=payload.pinned,
                     is_current=True,
                     effective_from=effective_from,
                     effective_to=None,
@@ -64,3 +65,24 @@ class ExchangeRateService:
         except IntegrityError as exc:
             await self.session.rollback()
             raise ExchangeRateConflict("A current rate already exists for this currency") from exc
+
+    async def store_published_rate(self, published, fetched_at: datetime) -> bool:
+        """Close the previous interval only when the feed has a new rate date or value."""
+        async with self.session.begin():
+            current = await self.repository.get_current("EGP", for_update=True)
+            if current and (current.pinned or current.source == "MANUAL"):
+                return False
+            if current and current.rate_date and published.rate_date < current.rate_date:
+                return False
+            if current and current.rate_date == published.rate_date and current.rate_to_usd == published.rate:
+                return False
+            if current:
+                current.is_current = False
+                current.effective_to = fetched_at
+                await self.session.flush()
+            await self.repository.add_rate(ExchangeRate(
+                currency="EGP", rate_to_usd=published.rate, source="CENTRAL_BANK",
+                rate_date=published.rate_date, fetched_at=fetched_at, provider=published.provider,
+                pinned=False, is_current=True, effective_from=fetched_at,
+            ))
+            return True
