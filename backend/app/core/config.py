@@ -14,6 +14,7 @@ _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 MIN_SECRET_KEY_LENGTH = 32
+MIN_OPERATOR_PASSWORD_LENGTH = 12
 _PLACEHOLDER_SECRET_KEYS = frozenset({
     "replace-with-a-strong-random-secret",
     "replace_with_a_random_value",
@@ -125,6 +126,10 @@ def validate_operator_password(password: str, allow_no_auth: bool = False) -> No
             return
         raise ValueError(
             "OPERATOR_PASSWORD is required (set ALLOW_NO_AUTH=1 only for local development)"
+        )
+    if len(password) < MIN_OPERATOR_PASSWORD_LENGTH:
+        raise ValueError(
+            f"OPERATOR_PASSWORD must be at least {MIN_OPERATOR_PASSWORD_LENGTH} characters long"
         )
 
 

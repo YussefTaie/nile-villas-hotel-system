@@ -373,6 +373,70 @@ def test_logout_revocation_and_rate_limits_survive_restart(tmp_path):
     assert limiter_two.retry_after("10.0.0.9") == 0
 
 
+def test_global_failed_login_cap_blocks_rotating_source_addresses(tmp_path):
+    state_path = tmp_path / "global_rate_limit.json"
+    now = [3000.0]
+    store = AuthStateStore(state_path)
+    limiter = LoginRateLimiter(
+        max_failures=5,
+        global_max_failures=4,
+        window_seconds=300,
+        lockout_seconds=60,
+        global_lockout_seconds=120,
+        clock=lambda: now[0],
+        state_store=store,
+    )
+    assert limiter.record_failure("10.0.0.1") == 0
+    assert limiter.record_failure("10.0.0.2") == 0
+    assert limiter.record_failure("10.0.0.3") == 0
+    assert limiter.record_failure("10.0.0.4") == 120
+    # A brand-new IP is also locked out by the global cap, even after a restart.
+    restarted = LoginRateLimiter(
+        max_failures=5,
+        global_max_failures=4,
+        window_seconds=300,
+        lockout_seconds=60,
+        global_lockout_seconds=120,
+        clock=lambda: now[0],
+        state_store=AuthStateStore(state_path),
+    )
+    assert restarted.retry_after("10.0.0.99") == 120
+    now[0] = 3121.0
+    assert restarted.retry_after("10.0.0.99") == 0
+
+
+@pytest.mark.parametrize("short_password", ["short", "a" * 11])
+def test_settings_reject_short_operator_password(short_password: str):
+    with pytest.raises(ValidationError, match="12 characters"):
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgresql+psycopg://localhost/example",
+            SECRET_KEY="unit-test-only-random-secret-key-0123456789abcdef",
+            OPERATOR_PASSWORD=short_password,
+        )
+
+
+def test_app_refuses_to_start_with_short_password():
+    env = {
+        **os.environ,
+        "DATABASE_URL": "postgresql+psycopg://localhost/unused",
+        "SECRET_KEY": "unit-test-only-random-secret-key-0123456789abcdef",
+        "OPERATOR_PASSWORD": "too-short",
+    }
+    result = subprocess.run(
+        [sys.executable, "-m", "app.main"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert "OPERATOR_PASSWORD" in result.stderr
+    assert "12 characters" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_run_server_guard_rejects_empty_password(monkeypatch, capsys):
     monkeypatch.setattr(settings, "OPERATOR_PASSWORD", "")
     monkeypatch.setattr(settings, "ALLOW_NO_AUTH", False)

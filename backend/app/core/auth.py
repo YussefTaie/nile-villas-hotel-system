@@ -28,8 +28,10 @@ SCRYPT_DKLEN = 32
 SCRYPT_SALT_BYTES = 16
 
 LOGIN_MAX_FAILURES = 5
+LOGIN_GLOBAL_MAX_FAILURES = 20
 LOGIN_FAILURE_WINDOW_SECONDS = 300.0
 LOGIN_LOCKOUT_SECONDS = 60.0
+LOGIN_GLOBAL_LOCKOUT_SECONDS = 120.0
 
 _SESSION_DOMAIN = b"nile-villas-session-v1."
 _MAX_TRACKED_SOURCES = 1024
@@ -285,23 +287,29 @@ class SessionManager:
 
 
 class LoginRateLimiter:
-    """Tracks failed login attempts per source address with a durable temporary lockout."""
+    """Tracks failed login attempts per source address and globally with durable lockouts."""
 
     def __init__(
         self,
         max_failures: int = LOGIN_MAX_FAILURES,
+        global_max_failures: int = LOGIN_GLOBAL_MAX_FAILURES,
         window_seconds: float = LOGIN_FAILURE_WINDOW_SECONDS,
         lockout_seconds: float = LOGIN_LOCKOUT_SECONDS,
+        global_lockout_seconds: float = LOGIN_GLOBAL_LOCKOUT_SECONDS,
         clock: Callable[[], float] = time.time,
         state_store: AuthStateStore | None = None,
     ) -> None:
         self.max_failures = max_failures
+        self.global_max_failures = global_max_failures
         self.window_seconds = window_seconds
         self.lockout_seconds = lockout_seconds
+        self.global_lockout_seconds = global_lockout_seconds
         self._clock = clock
         self._state_store = state_store
         self._failures: dict[str, deque[float]] = {}
         self._lockouts: dict[str, float] = {}
+        self._global_failures: deque[float] = deque()
+        self._global_lockout: float = 0.0
         if self._state_store is not None:
             self._load_state(self._state_store.load(), self._clock())
 
@@ -310,6 +318,8 @@ class LoginRateLimiter:
         if not isinstance(raw, dict):
             self._failures = {}
             self._lockouts = {}
+            self._global_failures = deque()
+            self._global_lockout = 0.0
             return
         cutoff = now - self.window_seconds
         raw_failures = raw.get("failures", {})
@@ -326,8 +336,22 @@ class LoginRateLimiter:
             for src, until in raw_lockouts.items():
                 if isinstance(src, str) and isinstance(until, (int, float)) and not isinstance(until, bool) and until > now:
                     lockouts[src] = float(until)
+        raw_global = raw.get("global_failures", [])
+        global_failures = deque(
+            float(t)
+            for t in (raw_global if isinstance(raw_global, list) else ())
+            if isinstance(t, (int, float)) and not isinstance(t, bool) and t > cutoff
+        )
+        raw_global_lockout = raw.get("global_lockout", 0.0)
+        global_lockout = (
+            float(raw_global_lockout)
+            if isinstance(raw_global_lockout, (int, float)) and not isinstance(raw_global_lockout, bool) and raw_global_lockout > now
+            else 0.0
+        )
         self._failures = failures
         self._lockouts = lockouts
+        self._global_failures = global_failures
+        self._global_lockout = global_lockout
 
     def _sync_from_store(self, now: float) -> None:
         if self._state_store is not None:
@@ -340,6 +364,8 @@ class LoginRateLimiter:
         snapshot = {
             "failures": {src: list(attempts) for src, attempts in self._failures.items()},
             "lockouts": dict(self._lockouts),
+            "global_failures": list(self._global_failures),
+            "global_lockout": self._global_lockout,
         }
 
         def mutate(state: dict) -> None:
@@ -356,25 +382,44 @@ class LoginRateLimiter:
             if not attempts:
                 del self._failures[source]
 
+    def _prune_global(self, now: float) -> None:
+        cutoff = now - self.window_seconds
+        while self._global_failures and self._global_failures[0] <= cutoff:
+            self._global_failures.popleft()
+        if self._global_lockout <= now:
+            self._global_lockout = 0.0
+
     def _prune_all(self, now: float) -> None:
         expired_lockouts = [src for src, until in self._lockouts.items() if until <= now]
         for src in expired_lockouts:
             del self._lockouts[src]
         for src in list(self._failures):
             self._prune_source(src, now)
+        self._prune_global(now)
 
     def retry_after(self, source: str) -> int:
         now = self._clock()
         self._sync_from_store(now)
+        changed = False
+        source_remaining = 0.0
         until = self._lockouts.get(source)
-        if until is None:
-            return 0
-        remaining = until - now
-        if remaining <= 0:
-            del self._lockouts[source]
+        if until is not None:
+            source_remaining = until - now
+            if source_remaining <= 0:
+                del self._lockouts[source]
+                source_remaining = 0.0
+                changed = True
+        global_remaining = 0.0
+        if self._global_lockout > 0:
+            global_remaining = self._global_lockout - now
+            if global_remaining <= 0:
+                self._global_lockout = 0.0
+                global_remaining = 0.0
+                changed = True
+        if changed:
             self._persist(now)
-            return 0
-        return max(1, math.ceil(remaining))
+        remaining = max(source_remaining, global_remaining)
+        return max(1, math.ceil(remaining)) if remaining > 0 else 0
 
     def record_failure(self, source: str) -> int:
         now = self._clock()
@@ -382,13 +427,19 @@ class LoginRateLimiter:
         if len(self._failures) + len(self._lockouts) > _MAX_TRACKED_SOURCES:
             self._prune_all(now)
         self._prune_source(source, now)
+        self._prune_global(now)
         attempts = self._failures.setdefault(source, deque())
         attempts.append(now)
+        self._global_failures.append(now)
         lockout = 0
         if len(attempts) >= self.max_failures:
             self._lockouts[source] = now + self.lockout_seconds
             del self._failures[source]
-            lockout = max(1, math.ceil(self.lockout_seconds))
+            lockout = max(lockout, max(1, math.ceil(self.lockout_seconds)))
+        if len(self._global_failures) >= self.global_max_failures:
+            self._global_lockout = now + self.global_lockout_seconds
+            self._global_failures.clear()
+            lockout = max(lockout, max(1, math.ceil(self.global_lockout_seconds)))
         self._persist(now)
         return lockout
 
@@ -402,6 +453,8 @@ class LoginRateLimiter:
     def reset(self) -> None:
         self._failures.clear()
         self._lockouts.clear()
+        self._global_failures.clear()
+        self._global_lockout = 0.0
         if self._state_store is not None:
             def mutate(state: dict) -> None:
                 state["rate_limit"] = {}

@@ -41,9 +41,10 @@ ECHO_SQL=False
 SKIP_SCHEMA_REVISION_CHECK=False
 ```
 
-`OPERATOR_PASSWORD` is required at startup regardless of `HOST`. For local
-development without a login screen, explicitly set `ALLOW_NO_AUTH=1`; the
-server prints a startup warning stating that login is disabled.
+`OPERATOR_PASSWORD` is required at startup regardless of `HOST` and must be
+at least 12 characters. For local development without a login screen,
+explicitly set `ALLOW_NO_AUTH=1`; the server prints a startup warning stating
+that login is disabled.
 
 `SECRET_KEY` must be at least 32 characters and must not be a placeholder
 value. Generate one with:
