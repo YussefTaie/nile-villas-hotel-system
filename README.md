@@ -111,6 +111,43 @@ After updating code, stop the app, rebuild the frontend as above, then start it
 again. The start script handles backup and migration. The stop script terminates
 the recorded backend process tree. This setup is intended for the local PC.
 
+For a foreground launch without the backup wrapper, build the frontend and
+apply migrations as above, then run the backend directly:
+
+```powershell
+Set-Location backend
+./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000 on that PC. Stop the server with Ctrl+C.
+
+## Expose the app on the local network
+
+On a trusted private network, bind the backend to all interfaces. These
+environment variables also configure the `python -m app.main` launcher:
+
+```powershell
+Set-Location backend
+$env:HOST = "0.0.0.0"
+$env:PORT = "8000"
+./.venv/Scripts/python.exe -m uvicorn app.main:app --host $env:HOST --port $env:PORT
+```
+
+Allow inbound TCP traffic on the chosen port in Windows Defender Firewall
+(run PowerShell as Administrator):
+
+```powershell
+New-NetFirewallRule -DisplayName "Nile Villas" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8000 -Profile Private
+```
+
+Run `ipconfig` on the server PC and open `http://<server-ip>:8000` from a
+device on the same network. Remove the firewall rule when access is no longer
+needed:
+
+```powershell
+Remove-NetFirewallRule -DisplayName "Nile Villas"
+```
+
 ## PostgreSQL backup and restore
 
 The start script retains the most recent 10 successful dumps in

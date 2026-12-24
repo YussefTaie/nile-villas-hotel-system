@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+import os
 import sys
 import logging
 from pathlib import Path
@@ -139,11 +140,13 @@ app.add_api_route("/health", health_check, methods=["GET"], tags=["health"])
 serve_frontend(app, Path(__file__).resolve().parents[2] / "frontend" / "dist", settings.API_V1_PREFIX)
 
 
-def run_server(port: int = 8000) -> None:
+def run_server(port: int | None = None) -> None:
     """Run the single-PC server with a Psycopg-compatible event loop."""
     import uvicorn
 
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
+    host = os.environ.get("HOST", "127.0.0.1")
+    server_port = port if port is not None else int(os.environ.get("PORT", "8000"))
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=server_port))
     asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)
 
 

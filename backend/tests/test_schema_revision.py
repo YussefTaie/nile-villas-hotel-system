@@ -1,4 +1,8 @@
 import logging
+import os
+from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 from psycopg import errors
@@ -59,6 +63,52 @@ def test_production_server_uses_selector_loop(monkeypatch):
     monkeypatch.setattr(asyncio, "run", run)
     run_server()
     assert options["loop_factory"] is asyncio.SelectorEventLoop
+
+
+def test_run_server_reads_host_and_port_from_environment(monkeypatch):
+    import asyncio
+
+    options = {}
+
+    class Config:
+        def __init__(self, _app, **kwargs):
+            options.update(kwargs)
+
+    class Server:
+        def __init__(self, _config):
+            pass
+
+        async def serve(self):
+            pass
+
+    import uvicorn
+    monkeypatch.setattr(uvicorn, "Config", Config)
+    monkeypatch.setattr(uvicorn, "Server", Server)
+    monkeypatch.setattr(asyncio, "run", lambda coroutine, **_kwargs: coroutine.close())
+    monkeypatch.setenv("HOST", "0.0.0.0")
+    monkeypatch.setenv("PORT", "8123")
+    run_server()
+    assert options["host"] == "0.0.0.0"
+    assert options["port"] == 8123
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows event loop policy regression")
+def test_importing_app_switches_proactor_policy_before_database_layer():
+    backend = Path(__file__).resolve().parents[1]
+    code = """import asyncio
+import sys
+asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+import app.main
+policy = asyncio.get_event_loop_policy()
+assert isinstance(policy, asyncio.WindowsSelectorEventLoopPolicy), type(policy).__name__
+print(type(policy).__name__)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=backend, capture_output=True, text=True,
+        env=os.environ.copy(), timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "WindowsSelectorEventLoopPolicy" in result.stdout
 
 
 @pytest.mark.asyncio
