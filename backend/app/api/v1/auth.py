@@ -32,6 +32,7 @@ class OperatorResponse(BaseModel):
 
 
 @router.post("/login", response_model=OperatorResponse)
+@router.post("/login/", response_model=OperatorResponse, include_in_schema=False)
 async def login(payload: LoginRequest, request: Request, response: Response) -> Response | OperatorResponse:
     if not operator_credentials.is_configured:
         return JSONResponse(

@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
@@ -100,18 +101,26 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 app = FastAPI(
     title=settings.PROJECT_NAME,
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
+
+_MAX_LOGIN_BODY_BYTES = 4096
+_PROTECTED_DOC_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+
 
 @app.middleware("http")
 async def require_ready_database(request: Request, call_next):
     path = request.url.path
+    normalized = path.rstrip("/") or "/"
     prefix = settings.API_V1_PREFIX
     status = getattr(request.app.state, "schema_status", None)
     if (
         status is not None and not status.ready
         and (path == prefix or path.startswith(prefix + "/"))
-        and path != prefix + "/health"
-        and not path.startswith(prefix + "/auth/")
+        and normalized != prefix + "/health"
+        and not (normalized == prefix + "/auth" or normalized.startswith(prefix + "/auth/"))
     ):
         return JSONResponse(status_code=503, content={"detail": status.message})
     return await call_next(request)
@@ -120,8 +129,35 @@ async def require_ready_database(request: Request, call_next):
 @app.middleware("http")
 async def require_authenticated_session(request: Request, call_next):
     path = request.url.path
+    normalized = path.rstrip("/") or "/"
     prefix = settings.API_V1_PREFIX
-    if path == prefix or path.startswith(prefix + "/"):
+    is_api = path == prefix or path.startswith(prefix + "/")
+    is_doc = normalized in _PROTECTED_DOC_PATHS
+    is_login = request.method == "POST" and normalized == prefix + "/auth/login"
+
+    if is_login:
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                length = int(content_length)
+            except ValueError:
+                return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+            if length > _MAX_LOGIN_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Request body too large."})
+        body = bytearray()
+        async for chunk in request.stream():
+            body.extend(chunk)
+            if len(body) > _MAX_LOGIN_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Request body too large."})
+        raw_body = bytes(body)
+
+        async def receive():
+            return {"type": "http.request", "body": raw_body, "more_body": False}
+
+        request._receive = receive
+        request._body = raw_body
+
+    if is_api or is_doc:
         if is_auth_disabled(settings):
             request.state.session = SessionInfo(
                 username=settings.OPERATOR_USERNAME,
@@ -129,8 +165,7 @@ async def require_authenticated_session(request: Request, call_next):
                 expires_at=0,
             )
             return await call_next(request)
-        is_health = request.method == "GET" and path == prefix + "/health"
-        is_login = request.method == "POST" and path == prefix + "/auth/login"
+        is_health = request.method == "GET" and normalized == prefix + "/health"
         if not is_health and not is_login and request.method != "OPTIONS":
             session = session_from_request(request)
             if session is None:
@@ -141,7 +176,7 @@ async def require_authenticated_session(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    if request.url.path == settings.API_V1_PREFIX + "/auth/login":
+    if (request.url.path.rstrip("/") or "/") == settings.API_V1_PREFIX + "/auth/login":
         return JSONResponse(status_code=422, content={"detail": "Username and password are required."})
     return await request_validation_exception_handler(request, exc)
 
@@ -175,6 +210,21 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Accept", "Idempotency-Key"],
 )
+
+@app.get("/openapi.json", include_in_schema=False)
+async def openapi_schema() -> JSONResponse:
+    return JSONResponse(app.openapi())
+
+
+@app.get("/docs", include_in_schema=False)
+async def swagger_docs():
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=f"{app.title} - Docs")
+
+
+@app.get("/redoc", include_in_schema=False)
+async def redoc_docs():
+    return get_redoc_html(openapi_url="/openapi.json", title=f"{app.title} - ReDoc")
+
 
 # Mount the v1 API router under its versioned prefix.
 app.include_router(v1_router, prefix=settings.API_V1_PREFIX)

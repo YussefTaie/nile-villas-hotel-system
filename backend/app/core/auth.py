@@ -223,11 +223,10 @@ class SessionManager:
             return None
         payload_b64, sig_b64 = parts
         try:
-            provided_sig = _b64url_decode(sig_b64)
-            expected_sig = self._sign(payload_b64, secret_key)
+            expected_sig_b64 = _b64url_encode(self._sign(payload_b64, secret_key))
         except (ValueError, UnicodeEncodeError):
             return None
-        if not hmac.compare_digest(provided_sig, expected_sig):
+        if not hmac.compare_digest(sig_b64.encode("ascii", errors="replace"), expected_sig_b64.encode("ascii")):
             return None
         try:
             payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))

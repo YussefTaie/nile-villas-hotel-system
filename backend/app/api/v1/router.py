@@ -36,6 +36,7 @@ async def reporting_settings() -> dict[str, str]:
 
 
 @router.get("/health", tags=["health"])
+@router.get("/health/", tags=["health"], include_in_schema=False)
 async def health_check(request: Request, db: AsyncSession = Depends(get_db)) -> JSONResponse:
     """Check PostgreSQL and report its migration revision."""
     state = getattr(request.app.state, "schema_status", None)

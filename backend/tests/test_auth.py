@@ -446,3 +446,74 @@ def test_run_server_guard_rejects_empty_password(monkeypatch, capsys):
     stderr = capsys.readouterr().err
     assert "OPERATOR_PASSWORD" in stderr
     assert "Traceback" not in stderr
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/docs", "/docs/", "/redoc", "/openapi.json"])
+async def test_docs_and_openapi_require_session(
+    unauthenticated_client: AsyncClient, configured_auth, path: str
+):
+    denied = await unauthenticated_client.get(path)
+    assert denied.status_code == 401
+    assert denied.json() == {"detail": "Authentication required."}
+
+    login = await unauthenticated_client.post(
+        "/api/v1/auth/login",
+        json={"username": "desk-operator", "password": "correct-horse-battery-staple"},
+    )
+    assert login.status_code == 200
+    allowed = await unauthenticated_client.get(path.rstrip("/") or "/")
+    assert allowed.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_trailing_slash_accepted_on_login_and_health(
+    unauthenticated_client: AsyncClient, configured_auth, monkeypatch
+):
+    class FakeSession:
+        async def execute(self, _statement):
+            pass
+
+        async def run_sync(self, _function):
+            from app.db.schema_revision import migration_heads
+            return migration_heads()
+
+    async def override_get_db():
+        yield FakeSession()
+
+    from app.db.session import get_db
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_get_db)
+
+    health = await unauthenticated_client.get("/api/v1/health/")
+    assert health.status_code == 200
+
+    login = await unauthenticated_client.post(
+        "/api/v1/auth/login/",
+        json={"username": "desk-operator", "password": "correct-horse-battery-staple"},
+    )
+    assert login.status_code == 200
+    assert login.json() == {"username": "desk-operator"}
+
+
+@pytest.mark.asyncio
+async def test_oversized_login_body_is_rejected(unauthenticated_client: AsyncClient, configured_auth):
+    oversized_password = "x" * 5000
+    response = await unauthenticated_client.post(
+        "/api/v1/auth/login",
+        json={"username": "desk-operator", "password": oversized_password},
+    )
+    assert response.status_code == 413
+    assert response.json() == {"detail": "Request body too large."}
+
+    async def chunked_body():
+        yield b'{"username":"desk-operator","password":"'
+        yield b"a" * 5000
+        yield b'"}'
+
+    chunked = await unauthenticated_client.post(
+        "/api/v1/auth/login",
+        content=chunked_body(),
+        headers={"content-type": "application/json"},
+    )
+    assert chunked.status_code == 413
+    assert chunked.json() == {"detail": "Request body too large."}
