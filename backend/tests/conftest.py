@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
+from app.core.auth import session_manager
 from app.core.config import settings
 from app.db.session import get_db
 from app.main import app
@@ -107,9 +108,26 @@ app.dependency_overrides[get_db] = _override_get_db
 
 
 @pytest.fixture
-async def client() -> AsyncGenerator[AsyncClient, None]:
-    """Async HTTP client wired to the test application."""
+async def unauthenticated_client() -> AsyncGenerator[AsyncClient, None]:
+    """Async HTTP client without a session cookie."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+
+@pytest.fixture
+async def client() -> AsyncGenerator[AsyncClient, None]:
+    """Async HTTP client wired to the test application with a valid operator session."""
+    transport = ASGITransport(app=app)
+    token = session_manager.create_token(
+        settings.OPERATOR_USERNAME,
+        settings.SECRET_KEY,
+        settings.SESSION_TTL_SECONDS,
+    )
+    async with AsyncClient(
+        transport=transport,
+        base_url="http://test",
+        cookies={settings.SESSION_COOKIE_NAME: token},
+    ) as ac:
         yield ac
 

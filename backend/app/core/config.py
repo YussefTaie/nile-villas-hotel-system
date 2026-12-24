@@ -1,12 +1,12 @@
 """Application configuration loaded from environment variables."""
 
+import ipaddress
 from pathlib import Path
 import sys
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import ValidationError, field_validator
-from pydantic import Field
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve .env relative to the backend root (two levels up from this file).
@@ -60,6 +60,39 @@ class Settings(BaseSettings):
 
     # ── Security ─────────────────────────────────────────────────────────
     SECRET_KEY: str
+    HOST: str = "127.0.0.1"
+    OPERATOR_USERNAME: str = "operator"
+    OPERATOR_PASSWORD: str = Field(default="", repr=False)
+    SESSION_COOKIE_NAME: str = "nile_villas_session"
+    SESSION_TTL_SECONDS: int = Field(default=12 * 60 * 60, ge=60, le=7 * 24 * 60 * 60)
+
+    @field_validator("OPERATOR_USERNAME")
+    @classmethod
+    def validate_operator_username(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("OPERATOR_USERNAME must not be empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_non_loopback_auth(self) -> "Settings":
+        validate_operator_password_for_host(self.HOST, self.OPERATOR_PASSWORD)
+        return self
+
+
+def is_loopback_host(host: str) -> bool:
+    candidate = host.strip().strip("[]").lower()
+    if candidate == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(candidate).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_operator_password_for_host(host: str, password: str) -> None:
+    if not is_loopback_host(host) and not password.strip():
+        raise ValueError("OPERATOR_PASSWORD must be set when HOST is not a loopback address")
 
 
 def parse_port(value: str | int) -> int:

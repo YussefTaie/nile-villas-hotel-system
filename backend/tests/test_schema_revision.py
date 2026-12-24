@@ -87,6 +87,7 @@ def test_run_server_reads_host_and_port_from_environment(monkeypatch):
     monkeypatch.setattr(asyncio, "run", lambda coroutine, **_kwargs: coroutine.close())
     monkeypatch.setenv("HOST", "0.0.0.0")
     monkeypatch.setenv("PORT", "8123")
+    monkeypatch.setattr(settings, "OPERATOR_PASSWORD", "test-password")
     run_server()
     assert options["host"] == "0.0.0.0"
     assert options["port"] == 8123

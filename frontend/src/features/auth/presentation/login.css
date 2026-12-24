@@ -1,0 +1,45 @@
+.login-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: var(--space-lg);
+  background: var(--surface);
+}
+
+.login-card {
+  width: min(100%, 420px);
+  display: grid;
+  gap: var(--space-lg);
+  padding: var(--space-xl);
+}
+
+.login-card__header {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.login-card__brand {
+  color: var(--secondary);
+  font-size: var(--type-label-sm-size);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.login-card__title {
+  margin: 0;
+  color: var(--on-surface);
+  font: 600 24px/32px var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
+.login-card__subtitle {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--type-body-sm-size);
+}
+
+.login-form {
+  display: grid;
+  gap: var(--space-md);
+}

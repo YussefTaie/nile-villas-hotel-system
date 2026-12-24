@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.auth import router as auth_router
 from app.api.v1.catalog import router as catalog_router
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.invoices import router as invoices_router
@@ -21,6 +22,7 @@ from app.db.schema_revision import database_revisions, migration_heads, revision
 from app.core.config import settings
 
 router = APIRouter()
+router.include_router(auth_router)
 router.include_router(catalog_router)
 router.include_router(invoices_router)
 router.include_router(tips_router)

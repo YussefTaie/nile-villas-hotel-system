@@ -14,12 +14,15 @@ if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
 from app.api.v1.router import health_check, router as v1_router
-from app.core.config import settings, parse_port
+from app.core.auth import session_from_request
+from app.core.config import settings, parse_port, validate_operator_password_for_host
 from app.db.session import engine
 from app.db.schema_revision import wait_for_schema
 from app.frontend import serve_frontend
@@ -35,12 +38,17 @@ def configure_logging() -> None:
     if _stdout_handler is None or _stdout_handler.stream is not sys.stdout:
         if _stdout_handler is not None:
             logger.removeHandler(_stdout_handler)
+            logging.getLogger("app.auth").removeHandler(_stdout_handler)
         # StreamHandler flushes its stream after every emitted record.
         _stdout_handler = logging.StreamHandler(sys.stdout)
         _stdout_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
         logger.addHandler(_stdout_handler)
+        logging.getLogger("app.auth").addHandler(_stdout_handler)
     logger.setLevel(settings.LOG_LEVEL)
     logger.propagate = False
+    auth_logger = logging.getLogger("app.auth")
+    auth_logger.setLevel(settings.LOG_LEVEL)
+    auth_logger.propagate = False
 
 
 async def recover_database(app: FastAPI) -> None:
@@ -103,9 +111,32 @@ async def require_ready_database(request: Request, call_next):
         status is not None and not status.ready
         and (path == prefix or path.startswith(prefix + "/"))
         and path != prefix + "/health"
+        and not path.startswith(prefix + "/auth/")
     ):
         return JSONResponse(status_code=503, content={"detail": status.message})
     return await call_next(request)
+
+
+@app.middleware("http")
+async def require_authenticated_session(request: Request, call_next):
+    path = request.url.path
+    prefix = settings.API_V1_PREFIX
+    if path == prefix or path.startswith(prefix + "/"):
+        is_health = request.method == "GET" and path == prefix + "/health"
+        is_login = request.method == "POST" and path == prefix + "/auth/login"
+        if not is_health and not is_login and request.method != "OPTIONS":
+            session = session_from_request(request)
+            if session is None:
+                return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+            request.state.session = session
+    return await call_next(request)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    if request.url.path == settings.API_V1_PREFIX + "/auth/login":
+        return JSONResponse(status_code=422, content={"detail": "Username and password are required."})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.exception_handler(SQLAlchemyError)
@@ -133,7 +164,7 @@ app.add_middleware(
         "http://localhost:4173",
         "http://127.0.0.1:4173",
     ],
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Accept", "Idempotency-Key"],
 )
@@ -148,8 +179,9 @@ def run_server(port: int | None = None) -> None:
     """Run the single-PC server with a Psycopg-compatible event loop."""
     import uvicorn
 
-    host = os.environ.get("HOST", "127.0.0.1")
+    host = os.environ.get("HOST", settings.HOST)
     try:
+        validate_operator_password_for_host(host, settings.OPERATOR_PASSWORD)
         server_port = parse_port(port if port is not None else os.environ.get("PORT", settings.PORT))
     except ValueError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr, flush=True)

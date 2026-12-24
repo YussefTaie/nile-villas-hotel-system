@@ -1,0 +1,301 @@
+"""Tests for single-operator authentication, sessions, rate limiting, and host guards."""
+
+import logging
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
+import pytest
+
+from app.core.auth import (
+    LoginRateLimiter,
+    OperatorCredentials,
+    SessionManager,
+    hash_password,
+    login_rate_limiter,
+    operator_credentials,
+    session_manager,
+    verify_password,
+)
+from app.core.config import Settings, is_loopback_host, settings
+from app.main import app, run_server
+from app.db.schema_revision import SchemaStatus
+
+
+@pytest.fixture
+def configured_auth(monkeypatch):
+    monkeypatch.setattr(settings, "OPERATOR_USERNAME", "desk-operator")
+    monkeypatch.setattr(settings, "SECRET_KEY", "unit-test-secret-key")
+    operator_credentials.configure("correct-horse-battery-staple")
+    session_manager.reset()
+    login_rate_limiter.reset()
+    yield
+    operator_credentials.configure(settings.OPERATOR_PASSWORD)
+    session_manager.reset()
+    login_rate_limiter.reset()
+
+
+def test_scrypt_password_hashing_and_no_plaintext_storage():
+    password = "unique-operator-secret"
+    salt_one, digest_one = hash_password(password)
+    salt_two, digest_two = hash_password(password)
+    assert salt_one != salt_two
+    assert digest_one != digest_two
+    assert verify_password(password, salt_one, digest_one)
+    assert not verify_password("wrong-password", salt_one, digest_one)
+
+    creds = OperatorCredentials(password)
+    assert creds.is_configured
+    assert password not in repr(creds.__dict__)
+    assert creds.verify("desk", password, "desk")
+    assert not creds.verify("other", password, "desk")
+    assert not creds.verify("desk", "wrong", "desk")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/invoices",
+        "/api/v1/products",
+        "/api/v1/settings/reporting",
+        "/api/v1/auth/me",
+        "/api/v1/missing",
+    ],
+)
+async def test_unauthenticated_api_routes_return_401_without_traceback(
+    unauthenticated_client: AsyncClient, configured_auth, path: str
+):
+    response = await unauthenticated_client.get(path)
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Authentication required."}
+    assert "Traceback" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_unauthenticated_logout_returns_401(unauthenticated_client: AsyncClient, configured_auth):
+    response = await unauthenticated_client.post("/api/v1/auth/logout")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Authentication required."}
+
+
+@pytest.mark.asyncio
+async def test_unauthenticated_request_gets_401_even_when_schema_degraded(
+    unauthenticated_client: AsyncClient, configured_auth, monkeypatch
+):
+    monkeypatch.setattr(app.state, "schema_status", SchemaStatus(("old",), ("head",)), raising=False)
+    response = await unauthenticated_client.get("/api/v1/invoices")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Authentication required."}
+
+
+@pytest.mark.asyncio
+async def test_login_sets_signed_cookie_and_logout_invalidates_replayed_session(
+    unauthenticated_client: AsyncClient, configured_auth
+):
+    login = await unauthenticated_client.post(
+        "/api/v1/auth/login",
+        json={"username": "desk-operator", "password": "correct-horse-battery-staple"},
+    )
+    assert login.status_code == 200
+    assert login.json() == {"username": "desk-operator"}
+
+    set_cookie = login.headers["set-cookie"]
+    lower = set_cookie.lower()
+    assert f"{settings.SESSION_COOKIE_NAME}=" in set_cookie
+    assert "httponly" in lower
+    assert "samesite=lax" in lower
+    assert "secure" not in lower
+
+    saved_token = login.cookies[settings.SESSION_COOKIE_NAME]
+
+    me = await unauthenticated_client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json() == {"username": "desk-operator"}
+
+    reporting = await unauthenticated_client.get("/api/v1/settings/reporting")
+    assert reporting.status_code == 200
+
+    logout = await unauthenticated_client.post("/api/v1/auth/logout")
+    assert logout.status_code == 200
+    assert logout.json() == {"detail": "Logged out."}
+
+    # Cookie cleared in client jar.
+    assert (await unauthenticated_client.get("/api/v1/auth/me")).status_code == 401
+
+    # Replaying the exact token that was previously valid must now fail with 401.
+    replay = await unauthenticated_client.get(
+        "/api/v1/auth/me",
+        headers={"Cookie": f"{settings.SESSION_COOKIE_NAME}={saved_token}"},
+    )
+    assert replay.status_code == 401
+    assert replay.json() == {"detail": "Authentication required."}
+
+
+@pytest.mark.asyncio
+async def test_login_sets_secure_cookie_on_https(configured_auth):
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="https://hotel.local") as https_client:
+        login = await https_client.post(
+            "/api/v1/auth/login",
+            json={"username": "desk-operator", "password": "correct-horse-battery-staple"},
+        )
+    assert login.status_code == 200
+    set_cookie = login.headers["set-cookie"].lower()
+    assert "httponly" in set_cookie
+    assert "samesite=lax" in set_cookie
+    assert "secure" in set_cookie
+
+
+@pytest.mark.asyncio
+async def test_tampered_wrong_secret_and_expired_cookies_are_rejected(
+    unauthenticated_client: AsyncClient, configured_auth
+):
+    now = [1000.0]
+    manager = SessionManager(clock=lambda: now[0])
+    token = manager.create_token("desk-operator", settings.SECRET_KEY, 60)
+
+    tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
+    assert manager.verify_token(tampered, settings.SECRET_KEY, "desk-operator") is None
+    assert manager.verify_token(token, "different-secret", "desk-operator") is None
+    assert manager.verify_token(token, settings.SECRET_KEY, "other-operator") is None
+
+    now[0] = 1061.0
+    assert manager.verify_token(token, settings.SECRET_KEY, "desk-operator") is None
+
+    response = await unauthenticated_client.get(
+        "/api/v1/auth/me",
+        headers={"Cookie": f"{settings.SESSION_COOKIE_NAME}={tampered}"},
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_failed_login_rate_limits_per_source_and_never_logs_password(
+    configured_auth, caplog
+):
+    secret_attempt = "never-log-this-password-123"
+    clock = [0.0]
+    limiter = LoginRateLimiter(max_failures=3, window_seconds=300, lockout_seconds=60, clock=lambda: clock[0])
+    assert limiter.retry_after("10.0.0.1") == 0
+    assert limiter.record_failure("10.0.0.1") == 0
+    assert limiter.record_failure("10.0.0.1") == 0
+    assert limiter.record_failure("10.0.0.1") == 60
+    assert limiter.retry_after("10.0.0.1") == 60
+    assert limiter.retry_after("10.0.0.2") == 0
+    clock[0] = 61.0
+    assert limiter.retry_after("10.0.0.1") == 0
+
+    with caplog.at_level(logging.DEBUG, logger="app.auth"):
+        transport_a = ASGITransport(app=app, client=("192.168.1.50", 50000))
+        async with AsyncClient(transport=transport_a, base_url="http://test") as client_a:
+            for _ in range(5):
+                resp = await client_a.post(
+                    "/api/v1/auth/login",
+                    json={"username": "desk-operator", "password": secret_attempt},
+                )
+                assert resp.status_code == 401
+            # Locked out even with the correct password.
+            locked = await client_a.post(
+                "/api/v1/auth/login",
+                json={"username": "desk-operator", "password": "correct-horse-battery-staple"},
+            )
+            assert locked.status_code == 429
+            assert int(locked.headers["retry-after"]) > 0
+            assert "Too many failed login attempts" in locked.json()["detail"]
+
+            # Malformed login request must not echo submitted password back.
+            bad_payload = await client_a.post(
+                "/api/v1/auth/login",
+                json={"username": "desk-operator", "password": {"secret": secret_attempt}},
+            )
+            assert bad_payload.status_code == 422
+            assert secret_attempt not in bad_payload.text
+
+        # A different source address is not locked out.
+        transport_b = ASGITransport(app=app, client=("192.168.1.51", 50001))
+        async with AsyncClient(transport=transport_b, base_url="http://test") as client_b:
+            ok = await client_b.post(
+                "/api/v1/auth/login",
+                json={"username": "desk-operator", "password": "correct-horse-battery-staple"},
+            )
+            assert ok.status_code == 200
+
+    assert secret_attempt not in caplog.text
+    assert "correct-horse-battery-staple" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_login_refuses_when_password_not_configured(unauthenticated_client: AsyncClient, configured_auth):
+    operator_credentials.configure("")
+    response = await unauthenticated_client.post(
+        "/api/v1/auth/login",
+        json={"username": "desk-operator", "password": ""},
+    )
+    assert response.status_code == 503
+    assert "OPERATOR_PASSWORD" not in response.text or "not configured" in response.text
+
+
+@pytest.mark.parametrize(
+    "host,expected",
+    [
+        ("127.0.0.1", True),
+        ("127.0.0.2", True),
+        ("localhost", True),
+        ("::1", True),
+        ("[::1]", True),
+        ("0.0.0.0", False),
+        ("::", False),
+        ("192.168.1.10", False),
+        ("hotel-pc.local", False),
+    ],
+)
+def test_is_loopback_host(host: str, expected: bool):
+    assert is_loopback_host(host) is expected
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20"])
+def test_settings_reject_empty_password_on_non_loopback_host(host: str):
+    with pytest.raises(ValidationError, match="OPERATOR_PASSWORD"):
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgresql+psycopg://localhost/example",
+            SECRET_KEY="test-only",
+            HOST=host,
+            OPERATOR_PASSWORD="",
+        )
+
+
+def test_app_refuses_to_start_with_empty_password_when_host_not_loopback():
+    env = {
+        **os.environ,
+        "DATABASE_URL": "postgresql+psycopg://localhost/unused",
+        "SECRET_KEY": "test-only",
+        "HOST": "0.0.0.0",
+        "OPERATOR_PASSWORD": "",
+    }
+    result = subprocess.run(
+        [sys.executable, "-m", "app.main"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert "OPERATOR_PASSWORD" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_run_server_guard_rejects_non_loopback_with_empty_password(monkeypatch, capsys):
+    monkeypatch.setenv("HOST", "0.0.0.0")
+    monkeypatch.setattr(settings, "OPERATOR_PASSWORD", "")
+    with pytest.raises(SystemExit) as exc:
+        run_server(port=8000)
+    assert exc.value.code == 1
+    stderr = capsys.readouterr().err
+    assert "OPERATOR_PASSWORD" in stderr
+    assert "Traceback" not in stderr

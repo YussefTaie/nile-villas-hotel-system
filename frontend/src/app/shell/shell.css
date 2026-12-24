@@ -18,10 +18,14 @@
 .sidebar__link { display: flex; min-height: 40px; align-items: center; gap: var(--space-sm); padding: var(--space-sm); border-radius: var(--radius-lg); color: var(--on-surface-variant); font-size: 13px; font-weight: 500; text-decoration: none; transition: background-color 120ms ease, color 120ms ease; }
 .sidebar__link:hover { background: var(--surface-container-high); color: var(--on-surface); }
 .sidebar__link--active { background: var(--surface-container); color: var(--on-surface); font-weight: 600; }
-.top-bar { position: fixed; z-index: 10; inset: 0 0 auto var(--layout-sidebar-width); display: flex; height: var(--layout-topbar-height); align-items: center; gap: var(--space-md); padding: 0 var(--space-xl); border-bottom: 1px solid rgba(27, 28, 26, 0.04); background: rgba(250, 249, 245, 0.96); box-shadow: var(--shadow-topbar); }
-.top-bar__context { color: var(--secondary); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.top-bar { position: fixed; z-index: 10; inset: 0 0 auto var(--layout-sidebar-width); display: flex; height: var(--layout-topbar-height); align-items: center; justify-content: space-between; gap: var(--space-md); padding: 0 var(--space-xl); border-bottom: 1px solid rgba(27, 28, 26, 0.04); background: rgba(250, 249, 245, 0.96); box-shadow: var(--shadow-topbar); }
+.top-bar__title-group { display: flex; align-items: center; gap: var(--space-md); min-width: 0; }
+.top-bar__context { color: var(--secondary); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
 .top-bar__separator { color: var(--outline-variant); }
-.top-bar__page { color: var(--secondary); font-size: 13px; }
+.top-bar__page { color: var(--secondary); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-bar__account { display: flex; align-items: center; gap: var(--space-sm); flex-shrink: 0; }
+.top-bar__operator { display: inline-flex; align-items: center; gap: 6px; color: var(--on-surface-variant); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.top-bar__logout { min-height: 36px; padding: 6px 12px; font-size: 13px; }
 
 @media (max-width: 767px) {
   .app-shell__main { padding-left: 0; padding-top: 64px; }
