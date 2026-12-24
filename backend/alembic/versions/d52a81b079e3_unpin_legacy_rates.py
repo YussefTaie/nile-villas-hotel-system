@@ -8,7 +8,7 @@ depends_on = None
 
 
 def upgrade():
-    op.execute("UPDATE exchange_rates SET pinned = FALSE WHERE source = 'MANUAL'")
+    op.execute("UPDATE exchange_rates SET pinned = FALSE WHERE source = 'MANUAL' AND rate_date IS NULL")
 
 
 def downgrade():
